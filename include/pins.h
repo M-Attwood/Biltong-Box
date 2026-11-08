@@ -15,6 +15,11 @@ constexpr int PIN_LED_FAULT  = 2;   // board label D9  - red (also the on-board 
 // --- Button ---
 constexpr int PIN_BUTTON = 15;      // board label A4 - the other side of the button goes to GND
 
-// --- I2C bus (SHT31 temperature / humidity sensor) ---
+// --- I2C bus (SHT31 temperature / humidity sensor - once we have one) ---
 constexpr int PIN_I2C_SDA = 21;     // board label SDA
 constexpr int PIN_I2C_SCL = 22;     // board label SCL
+
+// --- DHT11 (temporary stand-in for the SHT31) ---
+// Borrows the SDA pin: the SHT31 will use this spot later, and the I2C bus
+// isn't started while the DHT11 is fitted, so they never clash.
+constexpr int PIN_DHT11 = 21;       // board label SDA

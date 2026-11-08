@@ -1,4 +1,4 @@
-// Smart Biltong Box - Lesson 2: temperature / humidity sensor (SHT31)
+// Smart Biltong Box - Lesson 2: temperature / humidity sensor (DHT11 for now)
 //
 // Button:
 //   READY      short = next profile, long = START
@@ -6,19 +6,19 @@
 //   DONE       any press = back to READY
 //   FAULT      long  = STOP
 //
-// Sensor: a reading every 2 s is printed. If the SHT31 goes missing, the box
+// Sensor: a reading every 2 s is printed. If the sensor goes missing, the box
 // goes to FAULT 1 (red LED flashes once); plug it back in and it recovers.
 //
 // Test key (type in the Serial Monitor) - stand-in until the real lid switch (lesson 3):
 //   p = pause / resume
 
 #include <Arduino.h>
-#include <Wire.h>
 #include "pins.h"
 #include "faults.h"
 #include "button.h"
 #include "status_leds.h"
-#include "sht31.h"
+#include "climate_sensor.h"
+#include "dht11.h"
 #include "batch.h"
 
 using Mode  = StatusLeds::Mode;
@@ -26,8 +26,13 @@ using Phase = Batch::Phase;
 
 Button     button(PIN_BUTTON);
 StatusLeds leds;
-Sht31      climate;   // address 0x44, a reading every 2 s (defaults)
 Batch      batch;
+
+// The climate sensor. Everything below uses `climate`, which only knows it's
+// "some ClimateSensor". To switch to the SHT31 later, change these two lines
+// (and the begin() call in setup) - nothing else.
+Dht11          dht11(PIN_DHT11);
+ClimateSensor& climate = dht11;
 
 // ---------- Inputs ----------
 
@@ -70,7 +75,7 @@ void handleClimateSensor() {
 
   // The fault follows the sensor's health: raise it when the sensor goes
   // missing, clear it when it comes back. STARTING (just booted) is neither.
-  const bool missing = climate.status() == Sht31::Status::Missing;
+  const bool missing = climate.status() == ClimateSensor::Status::Missing;
   const bool ourFaultActive =
       batch.phase() == Phase::Fault && batch.faultCode() == FAULT_TEMP_SENSOR;
 
@@ -119,14 +124,15 @@ void renderLeds() {
 void setup() {
   Serial.begin(115200);
   delay(1500);
-  Serial.println("\n=== Lesson 2: SHT31 temperature / humidity ===");
+  Serial.println("\n=== Lesson 2: temperature / humidity (DHT11) ===");
   Serial.println("Keys: p = pause/resume");
 
-  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 100000);   // I2C at 100 kHz ("standard mode")
+  // For the SHT31 later, this becomes:
+  //   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 100000);  sht31.begin(Wire);
+  dht11.begin();
 
   leds.begin();
   button.begin();
-  climate.begin(Wire);
   batch.begin();
 }
 
