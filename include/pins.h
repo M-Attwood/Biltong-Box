@@ -1,0 +1,16 @@
+// pins.h - which wire goes to which pin.
+// The full map (for every part of the project) is in PLAN.md, section 7.
+// We only add a pin here once a lesson actually uses it.
+
+#pragma once
+
+// --- LED row (left to right on the front panel) ---
+constexpr int PIN_LED_POWER  = 25;  // board label D2  - green
+constexpr int PIN_LED_PHASE1 = 26;  // board label D3  - amber
+constexpr int PIN_LED_PHASE2 = 14;  // board label D6  - amber
+constexpr int PIN_LED_PHASE3 = 13;  // board label D7  - amber
+constexpr int PIN_LED_DONE   = 4;   // board label D12 - blue
+constexpr int PIN_LED_FAULT  = 2;   // board label D9  - red (also the on-board LED)
+
+// --- Button ---
+constexpr int PIN_BUTTON = 15;      // board label A4 - the other side of the button goes to GND
