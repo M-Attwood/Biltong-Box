@@ -11,6 +11,12 @@
 //
 // Lid / tray: lid off (or tray out) during drying -> PAUSED (green blinks).
 // Everything closed again -> carries on where it left off.
+//
+// Saving: the batch is saved to flash; after a power cut or reboot it resumes.
+// Watchdog: if loop() freezes for 5 s, the chip reboots itself.
+//
+// Test key (type in the Serial Monitor):
+//   h = HANG the loop on purpose, to prove the watchdog reboots the board
 
 #include <Arduino.h>
 #include "pins.h"
@@ -22,6 +28,8 @@
 #include "climate_sensor.h"
 #include "dht11.h"
 #include "batch.h"
+#include "batch_store.h"
+#include "watchdog.h"
 
 using Mode  = StatusLeds::Mode;
 using Phase = Batch::Phase;
@@ -30,6 +38,7 @@ using Edge  = DebouncedInput::Edge;
 Button     button(PIN_BUTTON);
 StatusLeds leds;
 Batch      batch;
+BatchStore store;
 
 // Reed switches. "Active" = magnet present = lid ON / tray IN.
 // No internal pull-up: GPIO 36/39 don't have one; the module's resistor does the job.
@@ -61,6 +70,15 @@ void handleButton() {
     default:          // drying, paused or fault: only a long press does anything
       if (ev == Button::Event::LongPress) batch.stop();
       break;
+  }
+}
+
+void handleSerialKeys() {
+  while (Serial.available() > 0) {
+    if (Serial.read() == 'h') {
+      Serial.println("TEST: hanging the loop - the watchdog should reboot in 5 s...");
+      while (true) {}   // never returns, never feeds the watchdog
+    }
   }
 }
 
@@ -138,9 +156,14 @@ void renderLeds() {
 // ---------- Main ----------
 
 void setup() {
+  // Outputs to a safe state FIRST (later: heater off here, before anything else).
+  leds.begin();
+
   Serial.begin(115200);
   delay(1500);
-  Serial.println("\n=== Lesson 3: lid and tray switches ===");
+  Serial.println("\n=== Step 8 (part 1): saving + watchdog ===");
+  Serial.printf("Last restart: %s\n", Watchdog::lastResetReason());
+  Serial.println("Keys: h = hang the loop (watchdog test)");
 
   // For the SHT31 later, this becomes:
   //   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 100000);  sht31.begin(Wire);
@@ -155,14 +178,24 @@ void setup() {
     Serial.println("Tray: switch not fitted (assumed IN)");
   }
 
-  leds.begin();
   button.begin();
   batch.begin();
+
+  // Power-cut resume: load the last saved batch, if there is one.
+  store.begin();
+  Batch::Snapshot saved;
+  if (store.load(saved)) batch.restore(saved);
+
+  // Start the watchdog LAST, so the slow start-up above can't trip it.
+  Watchdog::begin(WATCHDOG_TIMEOUT_S);
 }
 
 void loop() {
+  Watchdog::feed();   // "still alive" - must happen at least every 5 s
+
   // 1. Inputs
   handleButton();
+  handleSerialKeys();
   handleEnclosure();
   handleClimateSensor();
 
@@ -172,4 +205,5 @@ void loop() {
   // 3. Outputs
   renderLeds();
   leds.update();
+  store.update(batch);   // saves to flash only when something changed
 }

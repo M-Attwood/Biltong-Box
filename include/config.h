@@ -17,3 +17,12 @@ constexpr bool TRAY_SWITCH_ACTIVE_LOW = true;   // check this when it's fitted
 
 // Reed switches bounce like buttons, and the lid gets wobbled as it goes on.
 constexpr uint32_t REED_DEBOUNCE_MS = 50;
+
+// --- Saving (power-cut resume) ---
+// While drying, save the phase time this often. A power cut loses at most this
+// much drying time. Phase/profile changes are always saved straight away.
+constexpr uint32_t SAVE_PERIOD_MS = 60000;   // 1 minute
+
+// --- Watchdog ---
+// If loop() stops running for this long, the chip reboots itself.
+constexpr uint32_t WATCHDOG_TIMEOUT_S = 5;

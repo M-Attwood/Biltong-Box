@@ -115,6 +115,30 @@ const char* Batch::phaseName(Phase p) {
   return "?";
 }
 
+// ---------- Saving / power-cut resume ----------
+
+Batch::Snapshot Batch::snapshot() const {
+  // displayPhase() turns PAUSED / FAULT into the drying phase underneath.
+  return Snapshot{ displayPhase(), profile_, phaseMs_ };
+}
+
+void Batch::restore(const Snapshot& s) {
+  profile_ = s.profile;
+
+  const bool resumable = isDrying(s.phase) || s.phase == Phase::Done;
+  if (!resumable) {
+    Serial.printf("Batch: restored profile %s\n", PROFILE_NAME[profileIndex(profile_)]);
+    return;   // was READY: nothing to resume
+  }
+
+  phase_      = s.phase;
+  resumeTo_   = s.phase;
+  phaseMs_    = s.phaseMs;
+  lastUpdate_ = millis();   // don't count the time the power was off
+  Serial.printf("Batch: RESUMED after restart - %s, profile %s, %.1f s into the phase\n",
+                phaseName(phase_), PROFILE_NAME[profileIndex(profile_)], phaseMs_ / 1000.0);
+}
+
 // ---------- Internal ----------
 
 void Batch::enter(Phase next) {

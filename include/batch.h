@@ -42,6 +42,17 @@ public:
   static const char* phaseName(Phase p);
   static bool isDrying(Phase p);
 
+  // ---- Saving / power-cut resume ----
+  // The minimum needed to carry on after a power cut. PAUSED and FAULT are never
+  // saved: they're worked out again from the switches and sensors after boot.
+  struct Snapshot {
+    Phase    phase;     // READY, a drying phase, or DONE
+    Profile  profile;
+    uint32_t phaseMs;   // time already spent in that phase
+  };
+  Snapshot snapshot() const;
+  void     restore(const Snapshot& s);   // call once, after begin(), with what was saved
+
 private:
   void enter(Phase next);   // the ONE place the phase changes (so every change is logged)
 
