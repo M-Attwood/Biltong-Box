@@ -1,4 +1,4 @@
-// Smart Biltong Box - Lesson 2: temperature / humidity sensor (DHT11 for now)
+// Smart Biltong Box - Lesson 3: lid and tray switches
 //
 // Button:
 //   READY      short = next profile, long = START
@@ -9,13 +9,15 @@
 // Sensor: a reading every 2 s is printed. If the sensor goes missing, the box
 // goes to FAULT 1 (red LED flashes once); plug it back in and it recovers.
 //
-// Test key (type in the Serial Monitor) - stand-in until the real lid switch (lesson 3):
-//   p = pause / resume
+// Lid / tray: lid off (or tray out) during drying -> PAUSED (green blinks).
+// Everything closed again -> carries on where it left off.
 
 #include <Arduino.h>
 #include "pins.h"
+#include "config.h"
 #include "faults.h"
 #include "button.h"
+#include "debounced_input.h"
 #include "status_leds.h"
 #include "climate_sensor.h"
 #include "dht11.h"
@@ -23,10 +25,16 @@
 
 using Mode  = StatusLeds::Mode;
 using Phase = Batch::Phase;
+using Edge  = DebouncedInput::Edge;
 
 Button     button(PIN_BUTTON);
 StatusLeds leds;
 Batch      batch;
+
+// Reed switches. "Active" = magnet present = lid ON / tray IN.
+// No internal pull-up: GPIO 36/39 don't have one; the module's resistor does the job.
+DebouncedInput lidSwitch (PIN_LID_SWITCH,  LID_SWITCH_ACTIVE_LOW,  false, REED_DEBOUNCE_MS);
+DebouncedInput traySwitch(PIN_TRAY_SWITCH, TRAY_SWITCH_ACTIVE_LOW, false, REED_DEBOUNCE_MS);
 
 // The climate sensor. Everything below uses `climate`, which only knows it's
 // "some ClimateSensor". To switch to the SHT31 later, change these two lines
@@ -56,16 +64,24 @@ void handleButton() {
   }
 }
 
-void handleSerialKeys() {
-  while (Serial.available() > 0) {
-    switch (Serial.read()) {
-      case 'p':
-        if (batch.phase() == Phase::Paused) batch.resume();
-        else                                batch.pause();
-        break;
-      default:  break;              // ignore anything else (including Enter)
-    }
-  }
+// Log a switch change, e.g. "Lid: OFF".
+void logEdge(const char* what, Edge edge, const char* activeWord, const char* inactiveWord) {
+  if (edge == Edge::Activated)   Serial.printf("%s: %s\n", what, activeWord);
+  if (edge == Edge::Deactivated) Serial.printf("%s: %s\n", what, inactiveWord);
+}
+
+void handleEnclosure() {
+  logEdge("Lid", lidSwitch.update(), "ON", "OFF");
+  if (TRAY_SWITCH_FITTED) logEdge("Tray", traySwitch.update(), "IN", "OUT");
+
+  // When the tray switch isn't fitted, the tray counts as "in".
+  const bool lidOff  = !lidSwitch.active();
+  const bool trayOut = TRAY_SWITCH_FITTED && !traySwitch.active();
+  const bool open    = lidOff || trayOut;
+
+  // Pause follows the box: open while drying -> pause; all closed -> resume.
+  if (open && Batch::isDrying(batch.phase()))       batch.pause();
+  else if (!open && batch.phase() == Phase::Paused) batch.resume();
 }
 
 void handleClimateSensor() {
@@ -124,12 +140,20 @@ void renderLeds() {
 void setup() {
   Serial.begin(115200);
   delay(1500);
-  Serial.println("\n=== Lesson 2: temperature / humidity (DHT11) ===");
-  Serial.println("Keys: p = pause/resume");
+  Serial.println("\n=== Lesson 3: lid and tray switches ===");
 
   // For the SHT31 later, this becomes:
   //   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 100000);  sht31.begin(Wire);
   dht11.begin();
+
+  lidSwitch.begin();
+  Serial.printf("Lid: %s\n", lidSwitch.active() ? "ON" : "OFF");
+  if (TRAY_SWITCH_FITTED) {
+    traySwitch.begin();
+    Serial.printf("Tray: %s\n", traySwitch.active() ? "IN" : "OUT");
+  } else {
+    Serial.println("Tray: switch not fitted (assumed IN)");
+  }
 
   leds.begin();
   button.begin();
@@ -139,7 +163,7 @@ void setup() {
 void loop() {
   // 1. Inputs
   handleButton();
-  handleSerialKeys();
+  handleEnclosure();
   handleClimateSensor();
 
   // 2. Logic
