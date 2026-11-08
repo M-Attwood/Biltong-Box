@@ -24,6 +24,6 @@ private:
   void save(const Batch::Snapshot& s);
 
   Preferences     prefs_;
-  Batch::Snapshot lastSaved_{ Batch::Phase::Ready, Profile::Medium, 0 };
+  Batch::Snapshot lastSaved_{ Batch::Phase::Ready, Profile::Medium, 0, 0 };
   uint32_t        lastSaveMs_ = 0;
 };

@@ -14,8 +14,10 @@
 //
 // Saving: the batch is saved to flash; after a power cut or reboot it resumes.
 // Watchdog: if loop() freezes for 5 s, the chip reboots itself.
+// Logging: every batch is recorded to a CSV file in flash (a row a minute).
 //
-// Test key (type in the Serial Monitor):
+// Keys (type in the Serial Monitor):
+//   l = list the log files      d = dump the current batch's log
 //   h = HANG the loop on purpose, to prove the watchdog reboots the board
 
 #include <Arduino.h>
@@ -29,6 +31,7 @@
 #include "dht11.h"
 #include "batch.h"
 #include "batch_store.h"
+#include "batch_log.h"
 #include "watchdog.h"
 
 using Mode  = StatusLeds::Mode;
@@ -39,6 +42,7 @@ Button     button(PIN_BUTTON);
 StatusLeds leds;
 Batch      batch;
 BatchStore store;
+BatchLog   batchLog;
 
 // Reed switches. "Active" = magnet present = lid ON / tray IN.
 // No internal pull-up: GPIO 36/39 don't have one; the module's resistor does the job.
@@ -75,9 +79,13 @@ void handleButton() {
 
 void handleSerialKeys() {
   while (Serial.available() > 0) {
-    if (Serial.read() == 'h') {
-      Serial.println("TEST: hanging the loop - the watchdog should reboot in 5 s...");
-      while (true) {}   // never returns, never feeds the watchdog
+    switch (Serial.read()) {
+      case 'l': batchLog.listFiles();   break;
+      case 'd': batchLog.dumpCurrent(); break;
+      case 'h':
+        Serial.println("TEST: hanging the loop - the watchdog should reboot in 5 s...");
+        while (true) {}   // never returns, never feeds the watchdog
+      default: break;
     }
   }
 }
@@ -186,6 +194,8 @@ void setup() {
   Batch::Snapshot saved;
   if (store.load(saved)) batch.restore(saved);
 
+  batchLog.begin();   // first ever boot formats the flash area: a few seconds, once
+
   // Start the watchdog LAST, so the slow start-up above can't trip it.
   Watchdog::begin(WATCHDOG_TIMEOUT_S);
 }
@@ -206,4 +216,10 @@ void loop() {
   renderLeds();
   leds.update();
   store.update(batch);   // saves to flash only when something changed
+
+  // 4. Records
+  LogValues values;
+  values.tempC = climate.temperatureC();   // NAN if the sensor is missing -> empty cell
+  values.rh    = climate.humidity();
+  batchLog.update(batch, values);
 }

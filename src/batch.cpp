@@ -26,7 +26,11 @@ void Batch::update() {
   const uint32_t dt  = now - lastUpdate_;
   lastUpdate_ = now;
 
-  // ...and only count it while actually drying. PAUSED and FAULT simply don't
+  // The batch clock runs for the whole batch, pauses and faults included
+  // (displayPhase() is the drying phase underneath a PAUSED / FAULT).
+  if (isDrying(displayPhase())) batchMs_ += dt;
+
+  // The phase timer only counts while actually drying. PAUSED and FAULT simply don't
   // add time, so the phase timer "freezes" without any extra bookkeeping.
   if (!isDrying(phase_)) return;
   phaseMs_ += dt;
@@ -56,6 +60,7 @@ void Batch::start() {
   if (phase_ != Phase::Ready) return;
   Serial.printf("START - profile %s\n", PROFILE_NAME[profileIndex(profile_)]);
   phaseMs_ = 0;
+  batchMs_ = 0;
   enter(Phase::Drying1);
 }
 
@@ -119,7 +124,7 @@ const char* Batch::phaseName(Phase p) {
 
 Batch::Snapshot Batch::snapshot() const {
   // displayPhase() turns PAUSED / FAULT into the drying phase underneath.
-  return Snapshot{ displayPhase(), profile_, phaseMs_ };
+  return Snapshot{ displayPhase(), profile_, phaseMs_, batchMs_ };
 }
 
 void Batch::restore(const Snapshot& s) {
@@ -134,6 +139,7 @@ void Batch::restore(const Snapshot& s) {
   phase_      = s.phase;
   resumeTo_   = s.phase;
   phaseMs_    = s.phaseMs;
+  batchMs_    = s.batchMs;
   lastUpdate_ = millis();   // don't count the time the power was off
   Serial.printf("Batch: RESUMED after restart - %s, profile %s, %.1f s into the phase\n",
                 phaseName(phase_), PROFILE_NAME[profileIndex(profile_)], phaseMs_ / 1000.0);

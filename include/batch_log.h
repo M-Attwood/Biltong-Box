@@ -1,0 +1,52 @@
+// batch_log.h - records every batch to a CSV file in the board's flash.
+//
+// One file per batch: /batch_0001.csv, /batch_0002.csv, ...
+// A row is written:
+//   - when a batch starts, stops, resumes after a restart, or changes phase
+//   - every LOG_PERIOD_MS while a batch is running (1 minute)
+//
+// Columns (fixed from day one; parts that aren't fitted yet are left empty):
+//   batch_s, phase, temp_c, rh_pct, weight_g, fan_pct, heater_pct, note
+//
+// When the flash gets full, the oldest batch files are deleted.
+// If the file system can't be used, logging switches itself off: the box
+// keeps drying normally (logging is never allowed to stop the box working).
+
+#pragma once
+#include <Arduino.h>
+#include <Preferences.h>
+#include "batch.h"
+
+// The values for one row. Anything not measured (yet) stays NAN -> empty cell.
+struct LogValues {
+  float tempC     = NAN;
+  float rh        = NAN;
+  float weightG   = NAN;   // step 4
+  float fanPct    = NAN;   // step 5
+  float heaterPct = NAN;   // step 6
+};
+
+class BatchLog {
+public:
+  void begin();
+  void update(const Batch& batch, const LogValues& values);   // call every loop()
+
+  // Serial Monitor helpers.
+  void listFiles();
+  void dumpCurrent();   // prints the current batch's file
+
+private:
+  void startNewFile();
+  void writeRow(const Batch& batch, const LogValues& v, const char* note);
+  void pruneOldFiles();
+  void currentPath(char* out, size_t cap) const;
+
+  bool        ready_    = false;   // file system mounted OK
+  bool        first_    = true;    // first update() since boot
+  Preferences prefs_;
+  uint16_t    batchNo_  = 0;       // number of the current/last batch file
+
+  Batch::Phase prevPhase_   = Batch::Phase::Ready;
+  Batch::Phase prevDisplay_ = Batch::Phase::Ready;
+  uint32_t     lastRowMs_   = 0;
+};

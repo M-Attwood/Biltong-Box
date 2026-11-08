@@ -23,6 +23,11 @@ constexpr uint32_t REED_DEBOUNCE_MS = 50;
 // much drying time. Phase/profile changes are always saved straight away.
 constexpr uint32_t SAVE_PERIOD_MS = 60000;   // 1 minute
 
+// --- Batch log (CSV files in flash) ---
+constexpr uint32_t LOG_PERIOD_MS      = 60000;        // a row every minute while running
+constexpr unsigned LOG_MAX_FILES      = 30;           // keep at most this many batches
+constexpr size_t   LOG_MIN_FREE_BYTES = 400 * 1024;   // room for one long batch (~5 days ≈ 300 KB)
+
 // --- Watchdog ---
 // If loop() stops running for this long, the chip reboots itself.
 constexpr uint32_t WATCHDOG_TIMEOUT_S = 5;

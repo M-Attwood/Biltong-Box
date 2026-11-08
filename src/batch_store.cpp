@@ -10,7 +10,10 @@ constexpr const char* KEY_BATCH     = "batch";
 // What's actually written to flash. Fixed-size fields only, so the layout
 // never changes by accident. Bump VERSION whenever this struct changes:
 // old saves with a different version are then ignored instead of misread.
-constexpr uint8_t RECORD_VERSION = 1;
+// Version history:
+//   1 - phase, profile, phaseMs                 (8 bytes)
+//   2 - added batchMs for the batch log clock   (12 bytes)
+constexpr uint8_t RECORD_VERSION = 2;
 
 struct Record {
   uint8_t  version;
@@ -18,8 +21,9 @@ struct Record {
   uint8_t  profile;   // Profile as a number
   uint8_t  reserved;  // padding, kept 0
   uint32_t phaseMs;
+  uint32_t batchMs;
 };
-static_assert(sizeof(Record) == 8, "Record layout changed - bump RECORD_VERSION");
+static_assert(sizeof(Record) == 12, "Record layout changed - bump RECORD_VERSION");
 }  // namespace
 
 void BatchStore::begin() {
@@ -39,6 +43,7 @@ bool BatchStore::load(Batch::Snapshot& out) {
   out.phase   = static_cast<Batch::Phase>(r.phase);
   out.profile = static_cast<Profile>(r.profile);
   out.phaseMs = r.phaseMs;
+  out.batchMs = r.batchMs;
   lastSaved_  = out;   // what's in flash right now
   return true;
 }
@@ -48,7 +53,7 @@ void BatchStore::update(const Batch& batch) {
 
   const bool changed = now.phase != lastSaved_.phase || now.profile != lastSaved_.profile;
   const bool timeDue = Batch::isDrying(now.phase)
-                    && now.phaseMs != lastSaved_.phaseMs
+                    && (now.phaseMs != lastSaved_.phaseMs || now.batchMs != lastSaved_.batchMs)
                     && millis() - lastSaveMs_ >= SAVE_PERIOD_MS;
 
   if (changed || timeDue) save(now);
@@ -61,6 +66,7 @@ void BatchStore::save(const Batch::Snapshot& s) {
     static_cast<uint8_t>(s.profile),
     0,
     s.phaseMs,
+    s.batchMs,
   };
   prefs_.putBytes(KEY_BATCH, &r, sizeof(Record));
   lastSaved_  = s;

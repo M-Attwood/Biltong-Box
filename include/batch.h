@@ -38,6 +38,7 @@ public:
   Profile  profile() const      { return profile_; }
   uint8_t  faultCode() const    { return faultCode_; }
   uint32_t phaseMs() const      { return phaseMs_; }
+  uint32_t batchMs() const      { return batchMs_; }
 
   static const char* phaseName(Phase p);
   static bool isDrying(Phase p);
@@ -49,6 +50,7 @@ public:
     Phase    phase;     // READY, a drying phase, or DONE
     Profile  profile;
     uint32_t phaseMs;   // time already spent in that phase
+    uint32_t batchMs;   // time since START (pauses included, power-off time not)
   };
   Snapshot snapshot() const;
   void     restore(const Snapshot& s);   // call once, after begin(), with what was saved
@@ -62,5 +64,6 @@ private:
   uint8_t  faultCode_ = 0;
 
   uint32_t phaseMs_    = 0;   // time spent in the current drying phase (frozen while paused)
+  uint32_t batchMs_    = 0;   // the batch clock: time since START, keeps running while paused
   uint32_t lastUpdate_ = 0;
 };
