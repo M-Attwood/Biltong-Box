@@ -14,3 +14,7 @@ constexpr int PIN_LED_FAULT  = 2;   // board label D9  - red (also the on-board 
 
 // --- Button ---
 constexpr int PIN_BUTTON = 15;      // board label A4 - the other side of the button goes to GND
+
+// --- I2C bus (SHT31 temperature / humidity sensor) ---
+constexpr int PIN_I2C_SDA = 21;     // board label SDA
+constexpr int PIN_I2C_SCL = 22;     // board label SCL
