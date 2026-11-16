@@ -14,7 +14,7 @@ constexpr uint32_t RPM_PERIOD_MS    = 1000;   // work out the RPM once a second
 
 // Tach sampling: every 100 us (10,000 times a second). A new level must hold for
 // 4 samples (0.4 ms) before we believe it. Noise spikes last microseconds; a real
-// tach pulse lasts at least 5 ms even at the fan's top speed (3000 rpm).
+// tach pulse lasts over 3 ms even at the PVA080G12Q's top speed (about 4,600 rpm).
 constexpr uint32_t SAMPLE_PERIOD_US = 100;
 constexpr uint8_t  STABLE_SAMPLES   = 4;
 
