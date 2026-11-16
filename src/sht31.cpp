@@ -2,6 +2,7 @@
 // Datasheet: Sensirion SHT3x-DIS, sections 4.3 (single shot), 4.12 (CRC), 4.13 (conversion).
 
 #include "sht31.h"
+#include "sensirion_crc.h"
 
 namespace {
 constexpr uint16_t CMD_MEASURE_HIGH_REP = 0x2400;  // single shot, high repeatability, no clock stretching
@@ -51,7 +52,7 @@ bool Sht31::readResult() {
   }
   for (uint8_t& b : buf) b = bus_->read();
 
-  if (crc8(&buf[0], 2) != buf[2] || crc8(&buf[3], 2) != buf[5]) {
+  if (sensirionCrc8(&buf[0], 2) != buf[2] || sensirionCrc8(&buf[3], 2) != buf[5]) {
     recordFailure("CRC mismatch");
     return false;
   }
@@ -61,17 +62,4 @@ bool Sht31::readResult() {
 
   return acceptReading(-45.0f + 175.0f * rawT / 65535.0f,   // datasheet formulas
                        100.0f * rawRH / 65535.0f);
-}
-
-// CRC-8 from the datasheet: polynomial 0x31 (x^8 + x^5 + x^4 + 1), start value 0xFF.
-uint8_t Sht31::crc8(const uint8_t* data, size_t len) {
-  uint8_t crc = 0xFF;
-  for (size_t i = 0; i < len; i++) {
-    crc ^= data[i];
-    for (uint8_t bit = 0; bit < 8; bit++) {
-      crc = (crc & 0x80) ? static_cast<uint8_t>((crc << 1) ^ 0x31)
-                         : static_cast<uint8_t>(crc << 1);
-    }
-  }
-  return crc;
 }

@@ -28,6 +28,15 @@ constexpr uint32_t LOG_PERIOD_MS      = 60000;        // a row every minute whil
 constexpr unsigned LOG_MAX_FILES      = 30;           // keep at most this many batches
 constexpr size_t   LOG_MIN_FREE_BYTES = 400 * 1024;   // room for one long batch (~5 days ≈ 300 KB)
 
+// --- Fan (Arctic P8 PWM PST, 4-pin) ---
+constexpr uint8_t  FAN_PWM_CHANNEL         = 0;      // which of the ESP32's 16 PWM channels to use
+constexpr bool     FAN_PWM_INVERTED        = false;  // true ONLY if a 2N7000 transistor drives the blue wire
+constexpr uint8_t  FAN_START_PCT           = 40;     // speed at power-up, until the climate control (step 7) takes over
+constexpr uint16_t FAN_STALL_RPM           = 200;    // slower than this = not really spinning
+constexpr uint8_t  FAN_STALL_CHECK_MIN_PCT = 20;     // below this the fan may stop on purpose, so don't judge it
+constexpr uint32_t FAN_SPINUP_GRACE_MS     = 5000;   // time allowed to get up to speed
+constexpr uint32_t FAN_STALL_TIME_MS       = 5000;   // too slow for this long = STALLED
+
 // --- Watchdog ---
 // If loop() stops running for this long, the chip reboots itself.
 constexpr uint32_t WATCHDOG_TIMEOUT_S = 5;

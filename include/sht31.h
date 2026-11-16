@@ -1,5 +1,5 @@
 // sht31.h - non-blocking driver for the Sensirion SHT31 temperature/humidity sensor.
-// Not used yet (we're on the DHT11 for now) - ready for when an SHT31 is bought.
+// Not fitted: the build uses the SHT41 (sht41.h). Kept as a drop-in alternative.
 //
 // How a reading works (single-shot mode, no clock stretching):
 //   1. send the "measure" command        (takes well under 1 ms)
@@ -26,7 +26,6 @@ private:
 
   bool sendMeasureCommand();
   bool readResult();
-  static uint8_t crc8(const uint8_t* data, size_t len);
 
   TwoWire*       bus_ = nullptr;
   const uint8_t  address_;

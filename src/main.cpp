@@ -1,4 +1,4 @@
-// Smart Biltong Box - Lesson 3: lid and tray switches
+// Smart Biltong Box - Lesson 5: SHT41 sensor + fan
 //
 // Button:
 //   READY      short = next profile, long = START
@@ -6,8 +6,11 @@
 //   DONE       any press = back to READY
 //   FAULT      long  = STOP
 //
-// Sensor: a reading every 2 s is printed. If the sensor goes missing, the box
-// goes to FAULT 1 (red LED flashes once); plug it back in and it recovers.
+// Sensor (SHT41 on I2C): a reading every 2 s is printed, with the fan's speed.
+// If the sensor goes missing -> FAULT 1 (red LED flashes once); it recovers by itself.
+//
+// Fan: starts at 40 %. Its RPM is measured every second. If it's asked to spin
+// but doesn't -> FAULT 2 (red LED flashes twice); it recovers when it spins again.
 //
 // Lid / tray: lid off (or tray out) during drying -> PAUSED (green blinks).
 // Everything closed again -> carries on where it left off.
@@ -19,8 +22,10 @@
 // Keys (type in the Serial Monitor):
 //   l = list the log files      d = dump the current batch's log
 //   h = HANG the loop on purpose, to prove the watchdog reboots the board
+//   0-9 = fan speed 0-90 %      f = fan 100 %
 
 #include <Arduino.h>
+#include <Wire.h>
 #include "pins.h"
 #include "config.h"
 #include "faults.h"
@@ -28,7 +33,8 @@
 #include "debounced_input.h"
 #include "status_leds.h"
 #include "climate_sensor.h"
-#include "dht11.h"
+#include "sht41.h"
+#include "fan.h"
 #include "batch.h"
 #include "batch_store.h"
 #include "batch_log.h"
@@ -50,10 +56,12 @@ DebouncedInput lidSwitch (PIN_LID_SWITCH,  LID_SWITCH_ACTIVE_LOW,  false, REED_D
 DebouncedInput traySwitch(PIN_TRAY_SWITCH, TRAY_SWITCH_ACTIVE_LOW, false, REED_DEBOUNCE_MS);
 
 // The climate sensor. Everything below uses `climate`, which only knows it's
-// "some ClimateSensor". To switch to the SHT31 later, change these two lines
-// (and the begin() call in setup) - nothing else.
-Dht11          dht11(PIN_DHT11);
-ClimateSensor& climate = dht11;
+// "some ClimateSensor". Swapping the DHT11 for the SHT41 was just these two
+// lines and the begin() call in setup() - the payoff of the base class.
+Sht41          sht41;
+ClimateSensor& climate = sht41;
+
+Fan fan(PIN_FAN_PWM, PIN_FAN_TACH, FAN_PWM_CHANNEL);
 
 // ---------- Inputs ----------
 
@@ -79,9 +87,24 @@ void handleButton() {
 
 void handleSerialKeys() {
   while (Serial.available() > 0) {
-    switch (Serial.read()) {
+    const int key = Serial.read();
+
+    // Digits set the fan speed. A key arrives as its character code, and the
+    // codes for '0'..'9' are in order, so '7' - '0' = 7.
+    if (key >= '0' && key <= '9') {
+      const uint8_t pct = static_cast<uint8_t>((key - '0') * 10);
+      fan.setPercent(pct);
+      Serial.printf("Fan: set to %u %%\n", pct);
+      continue;
+    }
+
+    switch (key) {
       case 'l': batchLog.listFiles();   break;
       case 'd': batchLog.dumpCurrent(); break;
+      case 'f':
+        fan.setPercent(100);
+        Serial.println("Fan: set to 100 %");
+        break;
       case 'h':
         Serial.println("TEST: hanging the loop - the watchdog should reboot in 5 s...");
         while (true) {}   // never returns, never feeds the watchdog
@@ -112,17 +135,25 @@ void handleEnclosure() {
 
 void handleClimateSensor() {
   if (climate.update()) {
-    Serial.printf("Box: %5.2f C   %5.1f %%RH\n", climate.temperatureC(), climate.humidity());
+    Serial.printf("Box: %5.2f C   %5.1f %%RH   |   Fan: %3u %%  %4u rpm\n",
+                  climate.temperatureC(), climate.humidity(), fan.percent(), fan.rpm());
   }
+}
 
-  // The fault follows the sensor's health: raise it when the sensor goes
-  // missing, clear it when it comes back. STARTING (just booted) is neither.
-  const bool missing = climate.status() == ClimateSensor::Status::Missing;
-  const bool ourFaultActive =
-      batch.phase() == Phase::Fault && batch.faultCode() == FAULT_TEMP_SENSOR;
+// Faults follow the health of the parts: raised while something is wrong,
+// cleared by itself when it's fixed. With more than one thing that can go
+// wrong, we pick ONE fault to show - the lowest number wins.
+void handleFaults() {
+  uint8_t wanted = 0;   // 0 = all healthy
+  if (climate.status() == ClimateSensor::Status::Missing) wanted = FAULT_TEMP_SENSOR;
+  else if (fan.stalled())                                 wanted = FAULT_FAN_STALL;
 
-  if (missing && !ourFaultActive)      batch.fault(FAULT_TEMP_SENSOR);
-  else if (!missing && ourFaultActive) batch.clearFault();
+  const bool    inFault = batch.phase() == Phase::Fault;
+  const uint8_t showing = inFault ? batch.faultCode() : 0;
+  if (wanted == showing) return;   // already showing the right thing
+
+  if (inFault)     batch.clearFault();     // back to the phase it was in...
+  if (wanted != 0) batch.fault(wanted);    // ...then into the new fault, if there is one
 }
 
 // ---------- Outputs ----------
@@ -169,13 +200,17 @@ void setup() {
 
   Serial.begin(115200);
   delay(1500);
-  Serial.println("\n=== Step 8 (part 1): saving + watchdog ===");
+  Serial.println("\n=== Step 5: SHT41 sensor + fan ===");
   Serial.printf("Last restart: %s\n", Watchdog::lastResetReason());
-  Serial.println("Keys: h = hang the loop (watchdog test)");
+  Serial.println("Keys: 0-9 = fan 0-90 %, f = fan 100 %, l/d = logs, h = watchdog test");
 
-  // For the SHT31 later, this becomes:
-  //   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 100000);  sht31.begin(Wire);
-  dht11.begin();
+  // Fan first among the outputs, so it's under our control straight away.
+  fan.begin();
+  fan.setPercent(FAN_START_PCT);
+
+  // I2C bus at 100 kHz (standard speed: reliable over the ~40 cm sensor lead).
+  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 100000);
+  sht41.begin(Wire);
 
   lidSwitch.begin();
   Serial.printf("Lid: %s\n", lidSwitch.active() ? "ON" : "OFF");
@@ -208,8 +243,10 @@ void loop() {
   handleSerialKeys();
   handleEnclosure();
   handleClimateSensor();
+  fan.update();          // works out the RPM and the stall check, once a second
 
   // 2. Logic
+  handleFaults();
   batch.update();
 
   // 3. Outputs
@@ -221,5 +258,6 @@ void loop() {
   LogValues values;
   values.tempC = climate.temperatureC();   // NAN if the sensor is missing -> empty cell
   values.rh    = climate.humidity();
+  values.fanPct = fan.percent();
   batchLog.update(batch, values);
 }

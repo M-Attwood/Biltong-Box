@@ -21,11 +21,14 @@ constexpr int PIN_BUTTON = 15;      // board label A4 - the other side of the bu
 constexpr int PIN_LID_SWITCH  = 36; // board label A0
 constexpr int PIN_TRAY_SWITCH = 39; // board label A1
 
-// --- I2C bus (SHT31 temperature / humidity sensor - once we have one) ---
+// --- I2C bus: SHT41 temperature/humidity sensor (0x44), later the OLED (0x3C) ---
 constexpr int PIN_I2C_SDA = 21;     // board label SDA
 constexpr int PIN_I2C_SCL = 22;     // board label SCL
 
-// --- DHT11 (temporary stand-in for the SHT31) ---
-// Borrows the SDA pin: the SHT31 will use this spot later, and the I2C bus
-// isn't started while the DHT11 is fitted, so they never clash.
+// --- DHT11 (retired: the SHT41 replaced it) ---
+// It used to borrow the SDA pin. Kept so the old driver still compiles; not wired.
 constexpr int PIN_DHT11 = 21;       // board label SDA
+
+// --- Fan (4-pin PC fan) ---
+constexpr int PIN_FAN_PWM  = 23;    // board label MOSI - fan pin 4, blue
+constexpr int PIN_FAN_TACH = 35;    // board label A3   - fan pin 3, yellow. INPUT-ONLY: 10k pull-up to 3.3 V
