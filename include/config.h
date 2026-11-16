@@ -30,6 +30,7 @@ constexpr size_t   LOG_MIN_FREE_BYTES = 400 * 1024;   // room for one long batch
 
 // --- Fan (Arctic P8 PWM PST, 4-pin) ---
 constexpr uint8_t  FAN_PWM_CHANNEL         = 0;      // which of the ESP32's 16 PWM channels to use
+constexpr uint8_t  FAN_TACH_TIMER          = 1;      // which of the ESP32's 4 hardware timers samples the tach
 constexpr bool     FAN_PWM_INVERTED        = false;  // true ONLY if a 2N7000 transistor drives the blue wire
 constexpr uint8_t  FAN_START_PCT           = 40;     // speed at power-up, until the climate control (step 7) takes over
 constexpr uint16_t FAN_STALL_RPM           = 200;    // slower than this = not really spinning

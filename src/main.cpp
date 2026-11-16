@@ -22,7 +22,7 @@
 // Keys (type in the Serial Monitor):
 //   l = list the log files      d = dump the current batch's log
 //   h = HANG the loop on purpose, to prove the watchdog reboots the board
-//   0-9 = fan speed 0-90 %      f = fan 100 %
+//   0-9 = fan speed 0-90 %      f = fan 100 %      t = tach debug (raw vs clean rpm)
 
 #include <Arduino.h>
 #include <Wire.h>
@@ -61,7 +61,8 @@ DebouncedInput traySwitch(PIN_TRAY_SWITCH, TRAY_SWITCH_ACTIVE_LOW, false, REED_D
 Sht41          sht41;
 ClimateSensor& climate = sht41;
 
-Fan fan(PIN_FAN_PWM, PIN_FAN_TACH, FAN_PWM_CHANNEL);
+Fan  fan(PIN_FAN_PWM, PIN_FAN_TACH, FAN_PWM_CHANNEL, FAN_TACH_TIMER);
+bool tachDebug = false;   // 't' key: also show the raw (unfiltered) tach count
 
 // ---------- Inputs ----------
 
@@ -105,6 +106,10 @@ void handleSerialKeys() {
         fan.setPercent(100);
         Serial.println("Fan: set to 100 %");
         break;
+      case 't':
+        tachDebug = !tachDebug;
+        Serial.printf("Tach debug %s\n", tachDebug ? "ON (raw = every edge, noise included)" : "OFF");
+        break;
       case 'h':
         Serial.println("TEST: hanging the loop - the watchdog should reboot in 5 s...");
         while (true) {}   // never returns, never feeds the watchdog
@@ -135,8 +140,10 @@ void handleEnclosure() {
 
 void handleClimateSensor() {
   if (climate.update()) {
-    Serial.printf("Box: %5.2f C   %5.1f %%RH   |   Fan: %3u %%  %4u rpm\n",
+    Serial.printf("Box: %5.2f C   %5.1f %%RH   |   Fan: %3u %%  %4u rpm",
                   climate.temperatureC(), climate.humidity(), fan.percent(), fan.rpm());
+    if (tachDebug) Serial.printf("   (raw %5u)", fan.rawRpm());
+    Serial.println();
   }
 }
 
@@ -202,7 +209,7 @@ void setup() {
   delay(1500);
   Serial.println("\n=== Step 5: SHT41 sensor + fan ===");
   Serial.printf("Last restart: %s\n", Watchdog::lastResetReason());
-  Serial.println("Keys: 0-9 = fan 0-90 %, f = fan 100 %, l/d = logs, h = watchdog test");
+  Serial.println("Keys: 0-9 = fan 0-90 %, f = fan 100 %, t = tach debug, l/d = logs, h = watchdog test");
 
   // Fan first among the outputs, so it's under our control straight away.
   fan.begin();
