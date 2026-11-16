@@ -88,8 +88,17 @@ void Fan::update() {
 // must be tiny and fast. No Serial, no delay - just count.
 void IRAM_ATTR Fan::onTachPulse(void* self) {
   Fan* fan = static_cast<Fan*>(self);
+
+  // Noise check 1: is the wire STILL low? The fan's PWM wire runs right next to
+  // the tach wire, and every PWM switch leaks a ~1 us spike onto it ("crosstalk").
+  // By the time we get here (a few us later) a spike has already gone, but a
+  // real tach pulse holds the wire low for milliseconds.
+  if (digitalRead(fan->tachPin_) != LOW) return;
+
+  // Noise check 2: too soon after the last real pulse to be another one.
   const uint32_t now = micros();
-  if (now - fan->lastEdgeUs_ < MIN_EDGE_GAP_US) return;   // too soon: a noise spike
+  if (now - fan->lastEdgeUs_ < MIN_EDGE_GAP_US) return;
+
   fan->lastEdgeUs_ = now;
   fan->pulses_ = fan->pulses_ + 1;   // written this way because ++ on a volatile is deprecated in C++20
 }
