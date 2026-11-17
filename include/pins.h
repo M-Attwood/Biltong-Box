@@ -29,6 +29,11 @@ constexpr int PIN_I2C_SCL = 22;     // board label SCL
 // It used to borrow the SDA pin. Kept so the old driver still compiles; not wired.
 constexpr int PIN_DHT11 = 21;       // board label SDA
 
+// --- Heater (MOSFET module TRIG/PWM input) ---
+// 10k pull-down fitted ACROSS the module's TRIG/PWM and GND pins, so the heater
+// is OFF whenever this pin isn't being driven (boot, upload, crash, unplugged).
+constexpr int PIN_HEATER = 18;      // board label SCK
+
 // --- Fan (4-pin PC fan) ---
 constexpr int PIN_FAN_PWM  = 23;    // board label MOSI - fan pin 4, blue
 constexpr int PIN_FAN_TACH = 35;    // board label A3   - fan pin 3, yellow. INPUT-ONLY: 10k pull-up to 3.3 V

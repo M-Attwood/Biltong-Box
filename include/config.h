@@ -38,6 +38,17 @@ constexpr uint8_t  FAN_STALL_CHECK_MIN_PCT = 20;     // below this the fan may s
 constexpr uint32_t FAN_SPINUP_GRACE_MS     = 5000;   // time allowed to get up to speed
 constexpr uint32_t FAN_STALL_TIME_MS       = 5000;   // too slow for this long = STALLED
 
+// --- Heater (2 x 30 W pads on the MOSFET module) ---
+constexpr uint32_t HEATER_WINDOW_MS    = 2000;   // time-proportioning: ON for X % of every 2 s
+constexpr uint8_t  HEATER_MAX_PCT      = 30;     // TEST CAP: low heat only. Raise after the bench tests pass
+constexpr uint8_t  HEATER_KEY_STEP_PCT = 10;     // '+' / '-' change the heat by this much
+
+// Air temperature limit. Above 35 C biltong starts to cook, so the heater is
+// blocked and FAULT 3 shows. It stays blocked until the air has cooled by the
+// hysteresis (a gap between "off" and "on again", so it doesn't flicker at 35.0).
+constexpr float    MAX_AIR_C           = 35.0f;
+constexpr float    MAX_AIR_HYSTERESIS_C = 2.0f;  // allowed again below 33 C
+
 // --- Watchdog ---
 // If loop() stops running for this long, the chip reboots itself.
 constexpr uint32_t WATCHDOG_TIMEOUT_S = 5;

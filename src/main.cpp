@@ -1,4 +1,4 @@
-// Smart Biltong Box - Lesson 5: SHT41 sensor + fan
+// Smart Biltong Box - Lesson 6: heater (bench test, low heat)
 //
 // Button:
 //   READY      short = next profile, long = START
@@ -12,6 +12,11 @@
 // Fan: starts at 40 %. Its RPM is measured every second. If it's asked to spin
 // but doesn't -> FAULT 2 (red LED flashes twice); it recovers when it spins again.
 //
+// Heater: starts at 0 %. '+' / '-' change it in 10 % steps, capped at 30 % for
+// testing. It only runs while ALL the interlocks are happy: sensor OK, air below
+// 35 C, fan proven spinning, lid/door shut, no fault. Air at 35 C or more ->
+// FAULT 3 (three red flashes) until it cools below 33 C.
+//
 // Lid / tray: lid off (or tray out) during drying -> PAUSED (green blinks).
 // Everything closed again -> carries on where it left off.
 //
@@ -23,6 +28,7 @@
 //   l = list the log files      d = dump the current batch's log
 //   h = HANG the loop on purpose, to prove the watchdog reboots the board
 //   0-9 = fan speed 0-90 %      f = fan 100 %      t = tach debug (raw vs clean rpm)
+//   +   = heater up 10 %        -  = heater down 10 %   x = heater OFF
 
 #include <Arduino.h>
 #include <Wire.h>
@@ -35,6 +41,7 @@
 #include "climate_sensor.h"
 #include "sht41.h"
 #include "fan.h"
+#include "heater.h"
 #include "batch.h"
 #include "batch_store.h"
 #include "batch_log.h"
@@ -63,6 +70,9 @@ ClimateSensor& climate = sht41;
 
 Fan  fan(PIN_FAN_PWM, PIN_FAN_TACH, FAN_PWM_CHANNEL, FAN_TACH_TIMER);
 bool tachDebug = false;   // 't' key: also show the raw (unfiltered) tach count
+
+Heater heater(PIN_HEATER);
+bool   overTemp = false;   // box air at or above MAX_AIR_C (with hysteresis)
 
 // ---------- Inputs ----------
 
@@ -110,6 +120,19 @@ void handleSerialKeys() {
         tachDebug = !tachDebug;
         Serial.printf("Tach debug %s\n", tachDebug ? "ON (raw = every edge, noise included)" : "OFF");
         break;
+      case '+':
+      case '=':   // same key as '+' without Shift
+        heater.setPercent(heater.percent() + HEATER_KEY_STEP_PCT);
+        Serial.printf("Heater: set to %u %% (max %u %% while testing)\n", heater.percent(), HEATER_MAX_PCT);
+        break;
+      case '-':
+        heater.setPercent(heater.percent() >= HEATER_KEY_STEP_PCT ? heater.percent() - HEATER_KEY_STEP_PCT : 0);
+        Serial.printf("Heater: set to %u %%\n", heater.percent());
+        break;
+      case 'x':
+        heater.setPercent(0);
+        Serial.println("Heater: OFF");
+        break;
       case 'h':
         Serial.println("TEST: hanging the loop - the watchdog should reboot in 5 s...");
         while (true) {}   // never returns, never feeds the watchdog
@@ -140,11 +163,51 @@ void handleEnclosure() {
 
 void handleClimateSensor() {
   if (climate.update()) {
-    Serial.printf("Box: %5.2f C   %5.1f %%RH   |   Fan: %3u %%  %4u rpm",
-                  climate.temperatureC(), climate.humidity(), fan.percent(), fan.rpm());
+    Serial.printf("Box: %5.2f C   %5.1f %%RH   |   Fan: %3u %%  %4u rpm   |   Heater: %2u %%",
+                  climate.temperatureC(), climate.humidity(), fan.percent(), fan.rpm(),
+                  heater.appliedPercent());
     if (tachDebug) Serial.printf("   (raw %5u)", fan.rawRpm());
     Serial.println();
   }
+
+  // Over-temperature, with hysteresis: trips at 35 C, only clears below 33 C.
+  // Without the gap it would flicker on/off every reading while sitting at 35.0.
+  if (!climate.ok()) return;   // a missing sensor is its own fault (and blocks the heater)
+  const float t = climate.temperatureC();
+  if (!overTemp && t >= MAX_AIR_C) {
+    overTemp = true;
+    Serial.printf("OVER-TEMP: %.1f C - heater blocked\n", t);
+  } else if (overTemp && t < MAX_AIR_C - MAX_AIR_HYSTERESIS_C) {
+    overTemp = false;
+    Serial.printf("Temperature back to %.1f C\n", t);
+  }
+}
+
+// ---------- Safety interlocks ----------
+
+// Why the heater may NOT run right now. nullptr ("no reason") = it may run.
+// Every condition must be true for heat; any ONE of them failing stops it.
+const char* heaterBlockReason() {
+  if (!climate.ok())                                    return "sensor not OK";
+  if (overTemp)                                         return "air too hot";
+  if (fan.stalled() || fan.rpm() < FAN_STALL_RPM)       return "fan not proven spinning";
+  if (!lidSwitch.active())                              return "door open";
+  if (batch.phase() == Phase::Fault)                    return "fault active";
+  return nullptr;
+}
+
+// Apply the interlocks, and say so whenever the reason changes.
+void handleHeater() {
+  const char* reason = heaterBlockReason();
+
+  static const char* lastReason = "starting";   // "static" = remembered between calls
+  if (reason != lastReason) {
+    if (reason) Serial.printf("Heater: BLOCKED (%s)\n", reason);
+    else        Serial.println("Heater: allowed");
+    lastReason = reason;
+  }
+
+  heater.update(reason == nullptr);
 }
 
 // Faults follow the health of the parts: raised while something is wrong,
@@ -154,6 +217,7 @@ void handleFaults() {
   uint8_t wanted = 0;   // 0 = all healthy
   if (climate.status() == ClimateSensor::Status::Missing) wanted = FAULT_TEMP_SENSOR;
   else if (fan.stalled())                                 wanted = FAULT_FAN_STALL;
+  else if (overTemp)                                      wanted = FAULT_OVER_TEMP;
 
   const bool    inFault = batch.phase() == Phase::Fault;
   const uint8_t showing = inFault ? batch.faultCode() : 0;
@@ -202,7 +266,8 @@ void renderLeds() {
 // ---------- Main ----------
 
 void setup() {
-  // Outputs to a safe state FIRST (later: heater off here, before anything else).
+  // Outputs to a safe state FIRST. The heater before anything else: OFF.
+  heater.begin();
   leds.begin();
 
   // Take the fan back straight away. While the pin isn't driven (power-up,
@@ -213,9 +278,10 @@ void setup() {
 
   Serial.begin(115200);
   delay(1500);
-  Serial.println("\n=== Step 5: SHT41 sensor + fan ===");
+  Serial.println("\n=== Step 6: heater (low-heat bench test) ===");
   Serial.printf("Last restart: %s\n", Watchdog::lastResetReason());
-  Serial.println("Keys: 0-9 = fan 0-90 %, f = fan 100 %, t = tach debug, l/d = logs, h = watchdog test");
+  Serial.println("Keys: +/- = heater, x = heater off, 0-9/f = fan, t = tach debug, l/d = logs, h = watchdog test");
+  Serial.printf("Heater capped at %u %% for testing\n", HEATER_MAX_PCT);
 
   // I2C bus at 100 kHz (standard speed: reliable over the ~40 cm sensor lead).
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 100000);
@@ -259,6 +325,7 @@ void loop() {
   batch.update();
 
   // 3. Outputs
+  handleHeater();        // interlocks first, then the 2-second ON/OFF window
   renderLeds();
   leds.update();
   store.update(batch);   // saves to flash only when something changed
@@ -267,6 +334,7 @@ void loop() {
   LogValues values;
   values.tempC = climate.temperatureC();   // NAN if the sensor is missing -> empty cell
   values.rh    = climate.humidity();
-  values.fanPct = fan.percent();
+  values.fanPct    = fan.percent();
+  values.heaterPct = heater.appliedPercent();
   batchLog.update(batch, values);
 }
