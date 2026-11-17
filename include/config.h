@@ -9,6 +9,12 @@
 // pulls it LOW. So "magnet present" (= lid ON) reads LOW.
 constexpr bool LID_SWITCH_ACTIVE_LOW = true;
 
+// The lid switch is now the DOOR switch (the code still calls it "lid").
+// Switched off for bench testing: a hand-held magnet chatters at the edge of its
+// range. While false, the door counts as SHUT and the switch is ignored.
+// Set back to true once the reed and magnet are mounted on the tub and lid.
+constexpr bool DOOR_SWITCH_FITTED = false;
+
 // --- Tray switch (reed module with comparator, KY-025) ---
 // Not connected yet. While false, the tray is assumed to be IN, and pin A1 is
 // ignored (an unconnected input-only pin "floats" and reads random values).

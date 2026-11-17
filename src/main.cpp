@@ -148,11 +148,11 @@ void logEdge(const char* what, Edge edge, const char* activeWord, const char* in
 }
 
 void handleEnclosure() {
-  logEdge("Lid", lidSwitch.update(), "ON", "OFF");
+  if (DOOR_SWITCH_FITTED) logEdge("Lid", lidSwitch.update(), "ON", "OFF");
   if (TRAY_SWITCH_FITTED) logEdge("Tray", traySwitch.update(), "IN", "OUT");
 
-  // When the tray switch isn't fitted, the tray counts as "in".
-  const bool lidOff  = !lidSwitch.active();
+  // A switch that isn't fitted counts as closed (door shut, tray in).
+  const bool lidOff  = DOOR_SWITCH_FITTED && !lidSwitch.active();
   const bool trayOut = TRAY_SWITCH_FITTED && !traySwitch.active();
   const bool open    = lidOff || trayOut;
 
@@ -191,7 +191,7 @@ const char* heaterBlockReason() {
   if (!climate.ok())                                    return "sensor not OK";
   if (overTemp)                                         return "air too hot";
   if (fan.stalled() || fan.rpm() < FAN_STALL_RPM)       return "fan not proven spinning";
-  if (!lidSwitch.active())                              return "door open";
+  if (DOOR_SWITCH_FITTED && !lidSwitch.active())        return "door open";
   if (batch.phase() == Phase::Fault)                    return "fault active";
   return nullptr;
 }
@@ -287,8 +287,12 @@ void setup() {
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 100000);
   sht41.begin(Wire);
 
-  lidSwitch.begin();
-  Serial.printf("Lid: %s\n", lidSwitch.active() ? "ON" : "OFF");
+  if (DOOR_SWITCH_FITTED) {
+    lidSwitch.begin();
+    Serial.printf("Door: %s\n", lidSwitch.active() ? "SHUT" : "OPEN");
+  } else {
+    Serial.println("Door: switch not fitted (assumed shut)");
+  }
   if (TRAY_SWITCH_FITTED) {
     traySwitch.begin();
     Serial.printf("Tray: %s\n", traySwitch.active() ? "IN" : "OUT");
