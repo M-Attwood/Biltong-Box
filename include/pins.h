@@ -1,5 +1,5 @@
 // pins.h - which wire goes to which pin.
-// The full map (for every part of the project) is in PLAN.md, section 7.
+// The full wiring (every part, every net) is in design/SCHEMATIC.md.
 // We only add a pin here once a lesson actually uses it.
 
 #pragma once
@@ -40,4 +40,4 @@ constexpr int PIN_HEATER = 18;      // board label SCK
 
 // --- Fan (4-pin PC fan) ---
 constexpr int PIN_FAN_PWM  = 23;    // board label MOSI - fan pin 4, blue
-constexpr int PIN_FAN_TACH = 35;    // board label A3   - fan pin 3, yellow. INPUT-ONLY: 10k pull-up to 3.3 V
+constexpr int PIN_FAN_TACH = 35;    // board label A3   - fan pin 3, yellow. INPUT-ONLY: 4.7k pull-up to 3.3 V + 100 nF to GND

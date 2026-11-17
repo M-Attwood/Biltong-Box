@@ -2,8 +2,8 @@
 //
 // The heater can only be fully ON or fully OFF. To get "30 % heat" we use
 // TIME-PROPORTIONING: every 2-second window, it's ON for 30 % of the time
-// (0.6 s) and OFF for the rest. The aluminium tray is far too slow to notice
-// the flicker, so it simply sees 30 % of 60 W = 18 W.
+// (0.6 s) and OFF for the rest. The pads and the box air are far too slow to
+// notice the flicker, so they simply see 30 % of 60 W = 18 W.
 //
 // Safety: the heater only runs while update() is told it's ALLOWED. main.cpp
 // decides that (fan spinning, door shut, sensor OK, air not too hot, no fault).
