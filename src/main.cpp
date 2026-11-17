@@ -205,15 +205,17 @@ void setup() {
   // Outputs to a safe state FIRST (later: heater off here, before anything else).
   leds.begin();
 
+  // Take the fan back straight away. While the pin isn't driven (power-up,
+  // uploading, a crash) the fan's own pull-up makes it run flat out - on purpose:
+  // full cooling is the safe failure. Doing this first keeps that roar to a blip.
+  fan.begin();
+  fan.setPercent(FAN_START_PCT);
+
   Serial.begin(115200);
   delay(1500);
   Serial.println("\n=== Step 5: SHT41 sensor + fan ===");
   Serial.printf("Last restart: %s\n", Watchdog::lastResetReason());
   Serial.println("Keys: 0-9 = fan 0-90 %, f = fan 100 %, t = tach debug, l/d = logs, h = watchdog test");
-
-  // Fan first among the outputs, so it's under our control straight away.
-  fan.begin();
-  fan.setPercent(FAN_START_PCT);
 
   // I2C bus at 100 kHz (standard speed: reliable over the ~40 cm sensor lead).
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 100000);
