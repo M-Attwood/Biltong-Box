@@ -29,6 +29,10 @@ constexpr int PIN_I2C_SCL = 22;     // board label SCL
 // It used to borrow the SDA pin. Kept so the old driver still compiles; not wired.
 constexpr int PIN_DHT11 = 21;       // board label SDA
 
+// --- Scale (Makerverse load cell amplifier, HX710C) ---
+constexpr int PIN_HX_SCK  = 19;     // board label MISO - amplifier "Sclk" (we drive the clock)
+constexpr int PIN_HX_DOUT = 34;     // board label A2   - amplifier "Dout" (input-only pin; the chip drives it)
+
 // --- Heater (MOSFET module TRIG/PWM input) ---
 // 10k pull-down fitted ACROSS the module's TRIG/PWM and GND pins, so the heater
 // is OFF whenever this pin isn't being driven (boot, upload, crash, unplugged).

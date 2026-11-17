@@ -55,6 +55,14 @@ constexpr uint8_t  HEATER_KEY_STEP_PCT = 10;     // '+' / '-' change the heat by
 constexpr float    MAX_AIR_C           = 35.0f;
 constexpr float    MAX_AIR_HYSTERESIS_C = 2.0f;  // allowed again below 33 C
 
+// --- Scale (10 kg bar load cell + Makerverse HX710C amplifier) ---
+// Calibration mass: put something of KNOWN weight on the rack and press 'c'.
+// A 1 kg bag of sugar or flour (the weight on the label) is easy. Change this
+// number if you use something else - e.g. weigh it on a kitchen scale first.
+constexpr float    SCALE_CAL_MASS_G     = 1000.0f;
+constexpr uint32_t SCALE_TIMEOUT_MS     = 500;     // no reading for this long = a failure (normal: every 100 ms)
+constexpr int32_t  SCALE_MIN_CAL_COUNTS = 1000;    // the known mass must move the reading at least this much
+
 // --- Watchdog ---
 // If loop() stops running for this long, the chip reboots itself.
 constexpr uint32_t WATCHDOG_TIMEOUT_S = 5;

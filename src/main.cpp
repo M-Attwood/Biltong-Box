@@ -1,4 +1,7 @@
-// Smart Biltong Box - Lesson 6: heater (bench test, low heat)
+// Smart Biltong Box - Lesson 4: scale (after 5 fan and 6 heater)
+//
+// Scale: weight printed with the climate line. First time: EMPTY rack -> 'z'
+// (zero), then a known mass on the rack -> 'c' (calibrate). Both are saved.
 //
 // Button:
 //   READY      short = next profile, long = START
@@ -29,6 +32,7 @@
 //   h = HANG the loop on purpose, to prove the watchdog reboots the board
 //   0-9 = fan speed 0-90 %      f = fan 100 %      t = tach debug (raw vs clean rpm)
 //   +   = heater up 10 %        -  = heater down 10 %   x = heater OFF
+//   z   = scale zero (EMPTY rack)   c = calibrate (known mass on)   w = scale raw view
 
 #include <Arduino.h>
 #include <Wire.h>
@@ -42,6 +46,7 @@
 #include "sht41.h"
 #include "fan.h"
 #include "heater.h"
+#include "scale.h"
 #include "batch.h"
 #include "batch_store.h"
 #include "batch_log.h"
@@ -73,6 +78,9 @@ bool tachDebug = false;   // 't' key: also show the raw (unfiltered) tach count
 
 Heater heater(PIN_HEATER);
 bool   overTemp = false;   // box air at or above MAX_AIR_C (with hysteresis)
+
+Scale scale(PIN_HX_SCK, PIN_HX_DOUT);
+bool  scaleDebug = false;  // 'w' key: also show the scale's raw averaged reading
 
 // ---------- Inputs ----------
 
@@ -133,6 +141,21 @@ void handleSerialKeys() {
         heater.setPercent(0);
         Serial.println("Heater: OFF");
         break;
+      case 'z':
+        if (scale.tare()) Serial.println("Scale: zeroed (saved). Now put the known mass on and press 'c'");
+        else              Serial.println("Scale: can't zero yet - wait for a second of good readings");
+        break;
+      case 'c':
+        if (scale.calibrate(SCALE_CAL_MASS_G))
+          Serial.printf("Scale: calibrated to %.0f g (saved)\n", SCALE_CAL_MASS_G);
+        else
+          Serial.println("Scale: calibration failed - zero with the rack EMPTY ('z') first, "
+                         "then put the known mass on and wait 2 s");
+        break;
+      case 'w':
+        scaleDebug = !scaleDebug;
+        Serial.printf("Scale raw view %s\n", scaleDebug ? "ON" : "OFF");
+        break;
       case 'h':
         Serial.println("TEST: hanging the loop - the watchdog should reboot in 5 s...");
         while (true) {}   // never returns, never feeds the watchdog
@@ -167,6 +190,13 @@ void handleClimateSensor() {
                   climate.temperatureC(), climate.humidity(), fan.percent(), fan.rpm(),
                   heater.appliedPercent());
     if (tachDebug) Serial.printf("   (raw %5u)", fan.rawRpm());
+
+    // Scale: grams once calibrated; otherwise say why there's no weight.
+    const float g = scale.grams();
+    if (!isnan(g))                                        Serial.printf("   |   Scale: %7.1f g", g);
+    else if (scale.status() != Scale::Status::Ok)         Serial.print("   |   Scale: --");
+    else if (!scale.calibrated())                         Serial.print("   |   Scale: not calibrated");
+    if (scaleDebug && scale.averageReady())               Serial.printf("   (raw %ld)", static_cast<long>(scale.rawAverage()));
     Serial.println();
   }
 
@@ -278,14 +308,19 @@ void setup() {
 
   Serial.begin(115200);
   delay(1500);
-  Serial.println("\n=== Step 6: heater (low-heat bench test) ===");
+  Serial.println("\n=== Step 4: scale (+ fan, heater) ===");
   Serial.printf("Last restart: %s\n", Watchdog::lastResetReason());
   Serial.println("Keys: +/- = heater, x = heater off, 0-9/f = fan, t = tach debug, l/d = logs, h = watchdog test");
   Serial.printf("Heater capped at %u %% for testing\n", HEATER_MAX_PCT);
+  Serial.println("Scale keys: z = zero (EMPTY rack), c = calibrate (known mass on), w = raw view");
 
   // I2C bus at 100 kHz (standard speed: reliable over the ~40 cm sensor lead).
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 100000);
   sht41.begin(Wire);
+
+  scale.begin();
+  if (scale.calibrated()) Serial.println("Scale: zero and calibration loaded from flash");
+  else                    Serial.println("Scale: NOT calibrated yet - empty rack 'z', then known mass 'c'");
 
   if (DOOR_SWITCH_FITTED) {
     lidSwitch.begin();
@@ -323,6 +358,7 @@ void loop() {
   handleEnclosure();
   handleClimateSensor();
   fan.update();          // works out the RPM and the stall check, once a second
+  scale.update();        // takes a reading whenever the amplifier has one (10 a second)
 
   // 2. Logic
   handleFaults();
@@ -340,5 +376,6 @@ void loop() {
   values.rh    = climate.humidity();
   values.fanPct    = fan.percent();
   values.heaterPct = heater.appliedPercent();
+  values.weightG   = scale.grams();          // NAN (empty cell) until calibrated
   batchLog.update(batch, values);
 }
