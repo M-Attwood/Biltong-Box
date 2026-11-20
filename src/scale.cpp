@@ -31,8 +31,10 @@ void Scale::begin() {
                                     // the external 10k (R9) pulls it HIGH if the wire comes off
 
   prefs_.begin("biltongscale", /*readOnly=*/false);
-  zero_          = prefs_.getInt("zero", 0);
-  gramsPerCount_ = prefs_.getFloat("cal", 0.0f);
+  // isKey() first: asking for a value that was never saved makes the ESP32
+  // core print a scary-looking (but harmless) red "NOT_FOUND" error.
+  zero_          = prefs_.isKey("zero") ? prefs_.getInt("zero", 0) : 0;
+  gramsPerCount_ = prefs_.isKey("cal")  ? prefs_.getFloat("cal", 0.0f) : 0.0f;
 
   lastReadingMs_ = millis();
 }

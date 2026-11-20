@@ -45,7 +45,8 @@ constexpr uint32_t FAN_STALL_TIME_MS       = 5000;   // too slow for this long =
 
 // --- Heater (2 x 30 W pads on the MOSFET module) ---
 constexpr uint32_t HEATER_WINDOW_MS    = 2000;   // time-proportioning: ON for X % of every 2 s
-constexpr uint8_t  HEATER_MAX_PCT      = 30;     // TEST CAP: low heat only. Raise after the bench tests pass
+constexpr uint8_t  HEATER_MAX_PCT      = 60;     // TEST CAP: raised 30 -> 60 on 2026-11-20 for the quick test.
+                                                 // 100 once the interlock tests (LATER #3, #4) pass in the box
 constexpr uint8_t  HEATER_KEY_STEP_PCT = 10;     // '+' / '-' change the heat by this much
 
 // Air temperature limit. Above 35 C biltong starts to cook, so the heater is
@@ -58,7 +59,7 @@ constexpr float    MAX_AIR_HYSTERESIS_C = 2.0f;  // allowed again below 33 C
 // Calibration mass: put something of KNOWN weight on the rack and press 'c'.
 // A 1 kg bag of sugar or flour (the weight on the label) is easy. Change this
 // number if you use something else - e.g. weigh it on a kitchen scale first.
-constexpr float    SCALE_CAL_MASS_G     = 1000.0f;
+constexpr float    SCALE_CAL_MASS_G     = 1400.0f;   // the user's 1.4 kg calibration mass (2026-11-20)
 constexpr uint32_t SCALE_TIMEOUT_MS     = 500;     // no reading for this long = a failure (normal: every 100 ms)
 constexpr int32_t  SCALE_MIN_CAL_COUNTS = 1000;    // the known mass must move the reading at least this much
 

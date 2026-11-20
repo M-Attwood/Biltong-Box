@@ -9,9 +9,12 @@
 //     base 45 min -> aim base + 60 % of reach 2 h -> same aim, fan 45 % 1.5 h
 //     -> aim base + 30 % of reach 1.5 h. The PC script measures overshoot and settling.
 //
+//   QUICK test (30 min: base 5, heat 10, PI holding base + half the reach 10, cool 5)
+//     Proves the whole chain (menu, log, fetch, analysis) works. Too short to tune from.
+//
 // Starting one, with no laptop needed:
 //   5 quick presses in READY -> TEST menu on the OLED (main.cpp).
-//   With the laptop: 'i' = heat test, 'v' = check test.
+//   With the laptop: 'i' = heat test, 'v' = check test, 'q' = quick test.
 //
 // Power cuts: the test saves its place to flash every minute and at each step,
 // and carries on after a reboot (e.g. swapping USB for the buck converter).
@@ -47,7 +50,7 @@ struct TestStep;   // "there is a struct called TestStep" - its insides are in t
 
 class TestRun {
 public:
-  enum class Program : uint8_t { Heat, Check };
+  enum class Program : uint8_t { Heat, Check, Quick };
   enum class State   : uint8_t { Idle, Running, Finished };   // Finished = done, not yet acknowledged
 
   void begin();                         // after batchLog.begin(). Resumes a test cut off by a reboot

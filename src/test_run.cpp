@@ -28,11 +28,20 @@ constexpr TestStep CHECK_TEST[] = {
   { "fan",    90, true,  0.6f, 45 },   // same aim, more air: does the PI recover?
   { "down",   90, true,  0.3f, 20 },   // setpoint step down
 };
+// A 30-minute taste of both, to prove the whole chain (menu, log, fetch,
+// analysis) works before trusting it with an overnight run. Too short for real tuning.
+constexpr TestStep QUICK_TEST[] = {
+  { "base",    5, false, 0.0f, 20 },   // heater off: a quick room reference
+  { "heat",   10, false, 1.0f, 20 },   // full heat (at the cap): does it warm, and how fast?
+  { "aim",    10, true,  0.5f, 20 },   // the PI holds base + half the reach
+  { "cool",    5, false, 0.0f, 20 },   // heater off again
+};
 
 // sizeof(whole array) / sizeof(one element) = how many elements. The compiler
 // works it out, so adding a step to a script needs no other change.
 constexpr uint8_t HEAT_COUNT  = sizeof(HEAT_TEST)  / sizeof(HEAT_TEST[0]);
 constexpr uint8_t CHECK_COUNT = sizeof(CHECK_TEST) / sizeof(CHECK_TEST[0]);
+constexpr uint8_t QUICK_COUNT = sizeof(QUICK_TEST) / sizeof(QUICK_TEST[0]);
 
 constexpr uint32_t MINUTE_MS = 60000UL;
 
@@ -63,9 +72,10 @@ void TestRun::begin() {
   prefs_.begin("biltongtrun", /*readOnly=*/false);
 
   Record r{};
-  if (prefs_.getBytesLength("run") != sizeof(Record)) return;   // nothing saved
+  if (!prefs_.isKey("run")) return;                              // nothing saved (and no red NOT_FOUND line)
+  if (prefs_.getBytesLength("run") != sizeof(Record)) return;
   prefs_.getBytes("run", &r, sizeof(Record));
-  if (r.version != RECORD_VERSION || r.program > 1) return;
+  if (r.version != RECORD_VERSION || r.program > static_cast<uint8_t>(Program::Quick)) return;
 
   choose(static_cast<Program>(r.program));
   if (r.step >= count_) return;
@@ -97,8 +107,11 @@ void TestRun::begin() {
 
 void TestRun::choose(Program p) {
   program_ = p;
-  steps_   = (p == Program::Heat) ? HEAT_TEST  : CHECK_TEST;
-  count_   = (p == Program::Heat) ? HEAT_COUNT : CHECK_COUNT;
+  switch (p) {
+    case Program::Heat:  steps_ = HEAT_TEST;  count_ = HEAT_COUNT;  break;
+    case Program::Check: steps_ = CHECK_TEST; count_ = CHECK_COUNT; break;
+    case Program::Quick: steps_ = QUICK_TEST; count_ = QUICK_COUNT; break;
+  }
 }
 
 bool TestRun::start(Program p) {
@@ -205,7 +218,11 @@ void TestRun::update(const TestInputs& in) {
     if (in.climateOk) {
       tempAvg_.add(in.tempC);
       rhAvg_.add(in.rh);
-      const bool baseWindow = step_ == 0 && inStepMs >= (s.minutes - TEST_BASE_AVG_MIN) * MINUTE_MS;
+      // The base window: the step's last TEST_BASE_AVG_MIN minutes, or its second
+      // half if the step is shorter than twice that. (Subtracting 10 from a 5-minute
+      // step would go below zero - and in unsigned maths that wraps to a huge number.)
+      const uint16_t windowMin  = min<uint16_t>(TEST_BASE_AVG_MIN, s.minutes / 2);
+      const bool     baseWindow = step_ == 0 && inStepMs >= (s.minutes - windowMin) * MINUTE_MS;
       if (baseWindow) baseAvg_.add(in.tempC);
     }
     if (!isnan(in.grams)) gramsAvg_.add(in.grams);
@@ -270,7 +287,12 @@ void TestRun::enterStep(uint8_t i) {
 // ---------- For the screen ----------
 
 const char* TestRun::programName() const {
-  return program_ == Program::Heat ? "heat" : "check";
+  switch (program_) {
+    case Program::Heat:  return "heat";
+    case Program::Check: return "check";
+    case Program::Quick: return "quick";
+  }
+  return "?";
 }
 
 const char* TestRun::stepName() const {

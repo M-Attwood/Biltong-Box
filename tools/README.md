@@ -27,6 +27,13 @@ They use two Pythons on your PC:
 4. Paste the lines, build, upload. Then run the **check** test the same way (about 5.75 h) and analyse it:
    it says GOOD, TOO SLOW or TOO TWITCHY.
 
+## The 30-minute quick test
+
+Same menu (5 quick presses → `quick`), or `q` in the Serial Monitor. The steps:
+heater off 5 min, full heat (at the cap) 10 min, the PI holding the base + half the reach for 10 min, then off 5 min.
+Fetch and analyse it the same way. It says **WORKS** or what's off.
+It proves the chain works; it's too short to tune from.
+
 ## Try it now, with no board
 
 ```powershell

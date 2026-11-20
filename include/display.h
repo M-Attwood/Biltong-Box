@@ -54,7 +54,7 @@ struct DisplayData {
 
   // The test menu and tuning tests (test_run.h).
   bool            menuActive;
-  uint8_t         menuChoice;      // 0 heat, 1 check, 2 back
+  uint8_t         menuChoice;      // 0 heat, 1 check, 2 quick, 3 back
   TestRun::State  testState;
   const char*     testProgram;
   uint8_t         testStep;

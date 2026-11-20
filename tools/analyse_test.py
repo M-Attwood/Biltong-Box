@@ -12,6 +12,8 @@ HEAT test:
   4. Print the lines to paste into config.h; save plots and a summary next to the CSV.
 CHECK test:
   Overshoot, settling time and steady error of each closed-loop step, and a verdict.
+QUICK test (30 min):
+  Did it heat, did the PI move the heater, is the log complete - a "does it work" check.
 """
 
 import argparse
@@ -426,6 +428,101 @@ def analyse_check(meta, d, args, out_base):
     print(f"\nSaved {out_base}_summary.txt" + ("" if args.no_plots else f", {out_base}_check.png"))
 
 
+# ---------- QUICK test ----------
+
+def analyse_quick(meta, d, args, out_base):
+    """A 30-minute check that everything WORKS - not a tuning. Did it heat?
+    Did the PI move the heater? Is the log complete?"""
+    cap = int(float(meta.get("heater_cap", 100)))
+    lift_cfg = float(meta.get("lift_at_100", 4.5))
+    lines = []
+    say = lambda s="": (print(s), lines.append(s))
+    t, temp, valid = d["t_s"], d["temp_c"], d["valid"]
+
+    gaps = np.diff(t)
+    say(f"QUICK test, heater cap {cap} %. {len(t)} rows over {t[-1] / 60:.0f} min; "
+        f"row spacing {np.median(gaps):.0f} s (longest gap {gaps.max():.0f} s); "
+        f"reboots {d['seg'].max()}; rows without a turning fan {int(np.sum(d['rpm'] < MIN_RPM))}")
+    rpm_on = d["rpm"][d["rpm"] >= MIN_RPM]
+    if len(rpm_on):
+        say(f"Fan: {np.median(rpm_on):.0f} rpm typical at {np.median(d['fan_pct']):.0f} %")
+
+    base_rows = step_rows(d, 1)
+    base_len = (t[base_rows[-1]] - t[base_rows[0]]) if len(base_rows) > 1 else 0
+    base, _ = mean_last(d, 1, max(60.0, base_len / 2), valid)
+    say(f"Base (heater off): {base:.2f} C")
+
+    ok = True
+    heat = step_rows(d, 2)
+    heat = heat[valid[heat]]
+    if len(heat) > 6:
+        rise = float(np.mean(temp[heat[-6:]]) - base)
+        rate = float(np.polyfit(t[heat[-12:]] / 60.0, temp[heat[-12:]], 1)[0]) if len(heat) >= 12 else math.nan
+        expect = lift_cfg * cap / 100.0
+        say(f"Heat step: +{rise:.2f} C in {(t[heat[-1]] - t[heat[0]]) / 60:.0f} min, still rising "
+            f"{rate:+.3f} C/min at the end (the box would level off around +{expect:.1f} C)")
+        if rise < 0.3:
+            ok = False
+            say("  -> it barely warmed. Heater wired? Interlock blocking (look for 'Heater: BLOCKED')?")
+        if float(np.mean(d["heater_pct"][heat])) < 0.9 * cap:
+            ok = False
+            say(f"  -> the heater really ran {np.mean(d['heater_pct'][heat]):.0f} % on average, not {cap} %: "
+                f"an interlock was blocking it part of the time")
+
+    aim_rows = step_rows(d, 3)
+    aim_rows = aim_rows[valid[aim_rows]]
+    if len(aim_rows) > 6:
+        aim = d["aim_c"][aim_rows]
+        a = float(np.nanmean(aim))
+        band = max(0.1, 0.1 * abs(a - base))
+        m = step_metrics(temp[aim_rows], aim, 0, len(aim_rows), band)
+        h = d["heater_cmd"][aim_rows]
+        say(f"PI step (aim {a:.2f} C): heater moved between {h.min():.0f} and {h.max():.0f} %, "
+            f"last 2 min {np.mean(temp[aim_rows[-12:]]):.2f} C ({np.mean(temp[aim_rows[-12:]]) - a:+.2f} from the aim)")
+        if h.max() == h.min():
+            ok = False
+            say("  -> the PI never changed the heater: is the test really in a closed-loop step?")
+
+    cool = step_rows(d, 4)
+    cool = cool[valid[cool]]
+    if len(cool) > 6:
+        say(f"Cool step: {temp[cool[0]]:.2f} -> {temp[cool[-1]]:.2f} C in {(t[cool[-1]] - t[cool[0]]) / 60:.0f} min")
+
+    w = d["weight_g"][valid & ~np.isnan(d["weight_g"])]
+    if len(w) > 20:
+        say(f"Scale: {np.mean(w):.1f} g average, noise +-{np.std(np.diff(w)) / math.sqrt(2):.1f} g between rows")
+    else:
+        say("Scale: no weights in the log (not calibrated, or unplugged)")
+
+    say()
+    say("VERDICT: " + ("WORKS - the menu, heater, PI, log and fetch all did their job. Ready for the "
+                       "overnight heat test." if ok else "SOMETHING'S OFF - see the notes above."))
+
+    if not args.no_plots:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        mins = t / 60.0
+        fig, ax = plt.subplots(2, 1, figsize=(10, 6), sharex=True)
+        ax[0].plot(mins, np.where(valid, temp, np.nan), ".-", ms=3, lw=0.8, color="#2a78d6", label="measured")
+        ax[0].plot(mins, d["aim_c"], "--", color="#888780", label="aim (PI step)")
+        ax[0].axhline(base, color="#888780", lw=0.5)
+        ax[0].set_ylabel("air C")
+        ax[0].legend(loc="upper left")
+        ax[1].step(mins, d["heater_pct"], where="post", color="#d85a30", label="heater %")
+        ax[1].step(mins, d["fan_eff"], where="post", color="#1d9e75", label="fan %")
+        ax[1].set_ylabel("%")
+        ax[1].set_xlabel("minutes")
+        ax[1].legend(loc="upper right")
+        fig.suptitle("Quick test")
+        fig.tight_layout()
+        fig.savefig(out_base + "_quick.png", dpi=110)
+        plt.close(fig)
+    with open(out_base + "_summary.txt", "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    print(f"\nSaved {out_base}_summary.txt" + ("" if args.no_plots else f", {out_base}_quick.png"))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("csv", help="a test log: test_NNNN.csv")
@@ -439,6 +536,8 @@ def main():
     program = meta.get("program", "heat")
     if program == "heat":
         analyse_heat(meta, d, args, out_base)
+    elif program == "quick":
+        analyse_quick(meta, d, args, out_base)
     else:
         analyse_check(meta, d, args, out_base)
 

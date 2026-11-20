@@ -4,7 +4,7 @@ Why: to prove analyse_test.py finds the right answer BEFORE trusting it with
 real data. The fake box below has known numbers; the analysis should get them
 back. You can also use it to try the whole PC side today, with no board.
 
-    python make_fake_test.py                 -> fake_heat.csv and fake_check.csv
+    python make_fake_test.py                 -> fake_heat.csv, fake_check.csv, fake_quick.csv
     python make_fake_test.py --cap 30        -> as if the heater cap were 30 %
 
 The fake includes the awkward bits real data will have: a room that drifts,
@@ -34,6 +34,8 @@ HEAT_TEST = [("base", 60, False, 0.0, 20), ("heat", 180, False, 1.0, 20), ("fan"
              ("fanbk", 90, False, 1.0, 20), ("half", 120, False, 0.5, 20), ("cool", 180, False, 0.0, 20)]
 CHECK_TEST = [("base", 45, False, 0.0, 20), ("aim", 120, True, 0.6, 20), ("fan", 90, True, 0.6, 45),
               ("down", 90, True, 0.3, 20)]
+QUICK_TEST = [("base", 5, False, 0.0, 20), ("heat", 10, False, 1.0, 20), ("aim", 10, True, 0.5, 20),
+              ("cool", 5, False, 0.0, 20)]
 
 rng = np.random.default_rng(7)
 
@@ -107,7 +109,7 @@ def make(program, script, cap, kp, ti_s, lift_at_100, power_cut_h=None, usb_peek
 
             ta = x[0] + rng.normal(0, 0.006)                         # 10 x 1 s averages of a 0.02 C-noise sensor
             grams = 412.0 + 2.5 * (ta - 22.0) + rng.normal(0, 0.4)   # empty rack, 2.5 g per C of drift
-            if i == 0 and k >= (minutes - 10) * 60 / DT:
+            if i == 0 and k >= (minutes - min(10, minutes // 2)) * 60 / DT:   # same window as the firmware
                 base_samples.append(ta)
             lines.append(f"{t_log},{i + 1},{heat_cmd},{applied},{fan},{rpm},"   # fan_pct = what it ASKED for
                          f"{ta:.2f},{rh_pct(ta, room_c(t_real)):.1f},{grams:.1f},{fmt(aim, 2)},{note}")
@@ -129,7 +131,8 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     heat = make("heat", HEAT_TEST, a.cap, a.kp, a.ti, 4.5, power_cut_h=5.2, usb_peek_h=9.0)
     check = make("check", CHECK_TEST, a.cap, a.kp, a.ti, 4.5)
-    for name, lines in (("fake_heat.csv", heat), ("fake_check.csv", check)):
+    quick = make("quick", QUICK_TEST, a.cap, a.kp, a.ti, 4.5)
+    for name, lines in (("fake_heat.csv", heat), ("fake_check.csv", check), ("fake_quick.csv", quick)):
         path = os.path.join(a.out, name)
         with open(path, "w", newline="\n") as f:
             f.write("\n".join(lines) + "\n")
