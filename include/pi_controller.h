@@ -33,6 +33,7 @@ public:
   float pTerm() const  { return p_; }          // for the debug print
   float iTerm() const  { return integral_; }
   bool  atMax() const  { return output_ >= outMax_; }
+  bool  atMin() const  { return output_ <= outMin_; }
 
 private:
   const float kp_;

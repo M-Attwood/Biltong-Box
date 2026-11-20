@@ -15,6 +15,10 @@
 //   DONE       any press = back to READY
 //   FAULT      long  = STOP
 //
+// While drying, AUTO runs a PI loop on temperature (heater) and steps the fan to
+// keep humidity in the phase's band. If a target is out of reach it warns
+// (!TEMP_LOW etc. on the status line, and in the log) instead of pushing harder.
+//
 // Sensor (SHT41 on I2C): a reading every 2 s is printed, with the fan's speed.
 // If the sensor goes missing -> FAULT 1 (red LED flashes once); it recovers by itself.
 //
@@ -37,7 +41,7 @@
 //   l = list the log files      d = dump the current batch's log
 //   h = HANG the loop on purpose, to prove the watchdog reboots the board
 //   a   = AUTO (the fan and heater keys below switch to MANUAL)
-//   p   = PI debug: print every heater PI step (aim, average, P, I, output)
+//   p   = control debug: print every heater PI step (10 s) and fan humidity step (2 min)
 //   0-9 = fan speed 0-90 %      f = fan 100 %      t = tach debug (raw vs clean rpm)
 //   +   = heater up 10 %        -  = heater down 10 %   x = heater OFF
 //   z   = scale zero (EMPTY rack)   c = calibrate (known mass on)   w = scale raw view
@@ -60,6 +64,7 @@
 #include "batch_log.h"
 #include "watchdog.h"
 #include "climate_control.h"
+#include "warnings.h"
 
 using Mode  = StatusLeds::Mode;
 using Phase = Batch::Phase;
@@ -171,7 +176,7 @@ void handleSerialKeys() {
         break;
       case 'p':
         control.setDebug(!control.debug());
-        Serial.printf("PI debug %s\n", control.debug() ? "ON (a line every PI step, 10 s, while drying)" : "OFF");
+        Serial.printf("Control debug %s\n", control.debug() ? "ON (every PI step, 10 s, and fan step, 2 min, while drying)" : "OFF");
         break;
       case 'l': batchLog.listFiles();   break;
       case 'd': batchLog.dumpCurrent(); break;
@@ -241,11 +246,15 @@ void handleEnclosure() {
 
 void handleClimateSensor() {
   if (climate.update()) {
+    // While drying, each reading is followed by what the brain aims for.
+    const PhaseTargets* aim = control.targets();
     Serial.printf("%-6s |   Box: %5.2f C", controlMode == ControlMode::Auto ? "AUTO" : "MANUAL",
                   climate.temperatureC());
-    if (!isnan(control.targetC())) Serial.printf(" (aim %.1f)", control.targetC());
-    Serial.printf("   %5.1f %%RH   |   Fan: %3u %%  %4u rpm   |   Heater: %2u %%",
-                  climate.humidity(), fan.percent(), fan.rpm(), heater.appliedPercent());
+    if (aim) Serial.printf(" (aim %.1f)", aim->tempC);
+    Serial.printf("   %5.1f %%RH", climate.humidity());
+    if (aim) Serial.printf(" (%.0f-%.0f)", aim->rhLow, aim->rhHigh);
+    Serial.printf("   |   Fan: %3u %%  %4u rpm   |   Heater: %2u %%",
+                  fan.percent(), fan.rpm(), heater.appliedPercent());
     if (tachDebug) Serial.printf("   (raw %5u)", fan.rawRpm());
 
     // Scale: grams once calibrated; otherwise say why there's no weight.
@@ -254,6 +263,11 @@ void handleClimateSensor() {
     else if (scale.status() != Scale::Status::Ok)         Serial.print("   |   Scale: --");
     else if (!scale.calibrated())                         Serial.print("   |   Scale: not calibrated");
     if (scaleDebug && scale.averageReady())               Serial.printf("   (raw %ld)", static_cast<long>(scale.rawAverage()));
+
+    // Active warnings, by name. Bit i of the byte = warning i.
+    for (uint8_t i = 0; i < WARN_COUNT; i++) {
+      if (control.warnings() & (1 << i)) Serial.printf("   !%s", WARN_NAME[i]);
+    }
     Serial.println();
   }
 
@@ -452,5 +466,6 @@ void loop() {
   values.fanPct    = fan.percent();
   values.heaterPct = heater.appliedPercent();
   values.weightG   = scale.grams();          // NAN (empty cell) until calibrated
+  values.warnings  = control.warnings();     // names go in the note column
   batchLog.update(batch, values);
 }

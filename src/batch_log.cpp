@@ -4,6 +4,7 @@
 #include <LittleFS.h>
 #include "config.h"
 #include "watchdog.h"
+#include "warnings.h"
 
 namespace {
 constexpr const char* CSV_HEADER = "batch_s,phase,temp_c,rh_pct,weight_g,fan_pct,heater_pct,note\n";
@@ -49,12 +50,15 @@ void BatchLog::update(const Batch& batch, const LogValues& values) {
     if (prevDisplay_ != Batch::Phase::Done) writeRow(batch, values, "stopped");
   } else if (phase != prevPhase_) {
     writeRow(batch, values, "change");
+  } else if (running && values.warnings != prevWarnings_) {
+    writeRow(batch, values, "warning");
   } else if (running && millis() - lastRowMs_ >= LOG_PERIOD_MS) {
     writeRow(batch, values, "");
   }
 
-  prevPhase_   = phase;
-  prevDisplay_ = display;
+  prevPhase_    = phase;
+  prevDisplay_  = display;
+  prevWarnings_ = values.warnings;
 }
 
 // ---------- Files ----------
@@ -83,7 +87,8 @@ void BatchLog::startNewFile() {
 
 void BatchLog::writeRow(const Batch& batch, const LogValues& v, const char* note) {
   // Build the line in memory first, then write it in one go.
-  char line[128];
+  // 192 bytes: the longest row (every warning on) is about 110.
+  char line[192];
   int n = snprintf(line, sizeof(line), "%lu,%s",
                    static_cast<unsigned long>(batch.batchMs() / 1000),
                    Batch::phaseName(batch.phase()));
@@ -94,7 +99,16 @@ void BatchLog::writeRow(const Batch& batch, const LogValues& v, const char* note
     if (isnan(vals[i])) n += snprintf(line + n, sizeof(line) - n, ",");              // empty cell
     else                n += snprintf(line + n, sizeof(line) - n, ",%.*f", decimals[i], vals[i]);
   }
-  snprintf(line + n, sizeof(line) - n, ",%s\n", note);
+  n += snprintf(line + n, sizeof(line) - n, ",%s", note);
+
+  // Active warnings after the note, space-separated (a comma would start a new cell).
+  for (uint8_t i = 0; i < WARN_COUNT; i++) {
+    if (v.warnings & (1 << i)) {
+      const bool first = (n > 0 && line[n - 1] == ',');   // note was empty: no space before it
+      n += snprintf(line + n, sizeof(line) - n, "%s%s", first ? "" : " ", WARN_NAME[i]);
+    }
+  }
+  snprintf(line + n, sizeof(line) - n, "\n");
 
   char path[24];
   currentPath(path, sizeof(path));

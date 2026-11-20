@@ -81,6 +81,22 @@ constexpr float    HEATER_KP          = 20.0f;          // % heat per C below th
 constexpr float    HEATER_TI_S        = 15.0f * 60.0f;  // integral time: 15 min
 constexpr uint8_t  HEATER_PI_SAMPLES  = 10;             // one PI step per 10 samples = every 10 s
 
+// Fan humidity band. Every 2 min: average RH above the band -> fan up a step,
+// below -> down a step, inside -> leave it. Always within the phase's fan range.
+constexpr uint8_t  FAN_STEP_PCT        = 2;      // % per step
+constexpr uint16_t FAN_STEP_SAMPLES    = 120;    // one step per 120 samples = every 2 min, on their average
+constexpr float    FAN_TEMP_PRIORITY_C = 0.5f;   // heater maxed AND this far below the aim: the fan may
+                                                 // not speed up for humidity (temperature comes first)
+
+// Out-of-reach warnings (warnings.h). Judged on the averages every 2 min.
+// A condition must hold this long to raise its warning, and be gone this long to clear it.
+constexpr uint32_t WARN_ON_MS       = 30UL * 60UL * 1000UL;        // 30 min
+constexpr uint32_t WARN_OFF_MS      = 10UL * 60UL * 1000UL;        // 10 min
+constexpr uint32_t WARN_MOULD_ON_MS = 2UL * 60UL * 60UL * 1000UL;  // 2 h (PLAN section 4)
+constexpr float    WARN_TEMP_LOW_C  = 1.0f;    // this far below the aim with the heater at its limit
+constexpr float    WARN_TEMP_HIGH_C = 1.5f;    // this far above the aim with the heater off
+constexpr float    WARN_MOULD_RH    = 80.0f;   // %RH
+
 // Manual mode: during a batch, go back to AUTO this long after the last manual key.
 // (In READY there's no time-out, so bench tests can take as long as they like.)
 constexpr uint32_t MANUAL_TIMEOUT_MS = 60UL * 60UL * 1000UL;   // 1 hour

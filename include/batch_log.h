@@ -3,10 +3,13 @@
 // One file per batch: /batch_0001.csv, /batch_0002.csv, ...
 // A row is written:
 //   - when a batch starts, stops, resumes after a restart, or changes phase
+//   - when a warning comes on or goes off (step 7)
 //   - every LOG_PERIOD_MS while a batch is running (1 minute)
 //
 // Columns (fixed from day one; parts that aren't fitted yet are left empty):
 //   batch_s, phase, temp_c, rh_pct, weight_g, fan_pct, heater_pct, note
+// The note holds the event (start, change, ...) followed by any active
+// warnings, space-separated, e.g. "change TEMP_LOW RH_HIGH".
 //
 // When the flash gets full, the oldest batch files are deleted.
 // If the file system can't be used, logging switches itself off: the box
@@ -24,6 +27,7 @@ struct LogValues {
   float weightG   = NAN;   // step 4
   float fanPct    = NAN;   // step 5
   float heaterPct = NAN;   // step 6
+  uint8_t warnings = 0;    // step 7: WARN_ bit flags (warnings.h)
 };
 
 class BatchLog {
@@ -48,5 +52,6 @@ private:
 
   Batch::Phase prevPhase_   = Batch::Phase::Ready;
   Batch::Phase prevDisplay_ = Batch::Phase::Ready;
+  uint8_t      prevWarnings_ = 0;
   uint32_t     lastRowMs_   = 0;
 };
