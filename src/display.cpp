@@ -254,7 +254,7 @@ void Display::drawHeatFan(const DisplayData& d) {
   badge(d.mode);   // AUTO / MANUAL / TEST
 }
 
-// The test menu (button held at power-up). ">" marks the current choice.
+// The test menu (5 quick presses in READY). ">" marks the current choice.
 void Display::drawMenu(const DisplayData& d) {
   static const char* const ITEMS[3] = { "heat", "check", "back" };
   char buf[12];

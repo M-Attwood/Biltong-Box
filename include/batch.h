@@ -26,6 +26,7 @@ public:
   // Commands. Each one checks it's allowed in the current phase,
   // and is silently ignored if not (e.g. start() while already drying).
   void selectNextProfile();   // READY only
+  void selectProfile(Profile p);   // READY only: straight to this one
   void start();               // READY -> DRYING 1
   void stop();                // anything -> READY
   void pause();               // drying phase -> PAUSED

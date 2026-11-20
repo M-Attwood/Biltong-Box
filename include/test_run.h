@@ -10,7 +10,7 @@
 //     -> aim base + 30 % of reach 1.5 h. The PC script measures overshoot and settling.
 //
 // Starting one, with no laptop needed:
-//   hold the button while powering up -> TEST menu on the OLED (main.cpp).
+//   5 quick presses in READY -> TEST menu on the OLED (main.cpp).
 //   With the laptop: 'i' = heat test, 'v' = check test.
 //
 // Power cuts: the test saves its place to flash every minute and at each step,

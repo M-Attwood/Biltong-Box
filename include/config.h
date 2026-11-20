@@ -113,6 +113,11 @@ constexpr uint32_t NO_WEIGHT_OFF_MS        = 2UL * 60UL * 1000UL;   // ...cleare
 // x360 = 1 h of batch time every 10 s. Never saved: every boot is x1.
 constexpr uint16_t BATCH_FAST_SPEED = 360;
 
+// The TEST menu: this many quick short presses in READY open it.
+constexpr uint8_t  MENU_TAPS        = 5;
+constexpr uint32_t MENU_TAP_GAP_MS  = 600;     // each press within this long of the one before
+constexpr uint32_t MENU_TIMEOUT_MS  = 30000;   // the menu closes itself after 30 s untouched
+
 // Test programs (test_run.h): data for tuning the controller from your real box.
 constexpr uint8_t  TEST_ROW_SAMPLES     = 10;     // a log row (and, closed loop, a PI step) per 10 samples = 10 s
 constexpr uint8_t  TEST_LOG_KEEP        = 5;      // keep the newest 5 test logs

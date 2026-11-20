@@ -18,8 +18,8 @@
 // Screen (0.91" OLED, upright): 4 screens - Main, Heat + fan, Weight, Alerts.
 // Jumps to Alerts on a fault or a new warning; back to Main 30 s after a press.
 //
-// Tuning tests (test_run.h), no laptop needed: hold the button while powering
-// up -> TEST menu (short = next, long = go). A test survives power cuts and a
+// Tuning tests (test_run.h), no laptop needed: 5 quick presses in READY ->
+// TEST menu (short = next, long = go). A test survives power cuts and a
 // USB <-> buck swap; a long press stops it. When it's finished the screen says
 // so until a button press. Then plug in USB and fetch the log ('g').
 //
@@ -125,7 +125,7 @@ enum class ControlMode : uint8_t { Auto, Manual, Test };
 ControlMode controlMode     = ControlMode::Auto;   // AUTO after a boot / power cut (TEST if a test resumes)
 uint32_t    lastManualKeyMs = 0;                   // for the 1 h time-out back to AUTO
 
-// The test menu: hold the button while powering up - no laptop needed.
+// The test menu: 5 quick presses in READY - no laptop needed.
 bool    testMenu   = false;
 uint8_t menuChoice = 0;                  // 0 = heat test, 1 = check test, 2 = back
 constexpr uint8_t MENU_ITEMS = 3;
@@ -195,14 +195,45 @@ void handleModeTimeout() {
 
 // ---------- Inputs ----------
 
+// Count quick short presses in READY. Returns true on the MENU_TAPS-th one in a
+// row (each within MENU_TAP_GAP_MS of the last). "static" variables inside a
+// function keep their values between calls, like members of a tiny object.
+bool menuTapsDone() {
+  static uint8_t  taps        = 0;
+  static uint32_t lastTapMs   = 0;
+  static Profile  profileBefore = Profile::Medium;
+
+  const uint32_t now = millis();
+  if (taps == 0 || now - lastTapMs > MENU_TAP_GAP_MS) {
+    taps          = 0;                  // too slow: this press starts a new count
+    profileBefore = batch.profile();    // remember the profile before the taps changed it
+  }
+  taps++;
+  lastTapMs = now;
+  if (taps < MENU_TAPS) return false;
+
+  taps = 0;
+  batch.selectProfile(profileBefore);   // the taps were for the menu, not the profile
+  return true;
+}
+
 void handleButton() {
+  // The menu closes itself if it's left alone.
+  static uint32_t menuTouchMs = 0;
+  if (testMenu && millis() - menuTouchMs >= MENU_TIMEOUT_MS) {
+    testMenu = false;
+    Serial.println("TEST menu: closed (30 s untouched)");
+    display.showMain();
+  }
+
   const Button::Event ev = button.update();
   if (ev == Button::Event::None) return;
   const bool shortPress = (ev == Button::Event::ShortPress);
 
-  // 1. The test menu (opened by holding the button at power-up):
+  // 1. The test menu (opened by 5 quick presses in READY):
   //    short = next choice, long = do it.
   if (testMenu) {
+    menuTouchMs = millis();
     if (shortPress) {
       menuChoice = (menuChoice + 1) % MENU_ITEMS;
     } else {
@@ -235,9 +266,19 @@ void handleButton() {
 
   // 4. Normal use. Short = look, long = act.
   if (batch.phase() == Phase::Ready) {
-    if (ev == Button::Event::ShortPress) batch.selectNextProfile();
-    else                                 batch.start();
-    display.showMain();   // show the new profile, or the batch starting
+    if (shortPress) {
+      if (menuTapsDone()) {               // the 5th quick press: open the test menu
+        testMenu    = true;
+        menuChoice  = 0;
+        menuTouchMs = millis();
+        Serial.println("TEST menu: short press = next choice, long press = go");
+      } else {
+        batch.selectNextProfile();        // a normal press: next profile, straight away
+      }
+    } else {
+      batch.start();
+    }
+    display.showMain();   // show the new profile, the menu, or the batch starting
     return;
   }
 
@@ -595,7 +636,7 @@ void setup() {
   Serial.println("Keys: +/- = heater, x = heater off, 0-9/f = fan, t = tach debug, l/d = logs, h = watchdog test");
   Serial.printf("Heater capped at %u %% for testing\n", HEATER_MAX_PCT);
   Serial.println("Scale keys: z = zero (EMPTY rack), c = calibrate (known mass on), w = raw view");
-  Serial.println("Tests: i = heat test, v = check test, g = send the last test log (or hold the button at power-up)");
+  Serial.println("Tests: i = heat test, v = check test, g = send the last test log (or 5 quick presses in READY)");
 
   // I2C bus at 100 kHz (standard speed: reliable over the ~40 cm sensor lead).
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 100000);
@@ -632,17 +673,6 @@ void setup() {
   // A tuning test cut off by a power cut (or a USB <-> buck swap) carries on.
   testRun.begin();
   if (testRun.running()) controlMode = ControlMode::Test;
-
-  // Button held down while powering up = the test menu (no laptop needed).
-  if (button.isPressed()) {
-    if (testRun.running())                    Serial.println("TEST menu: a test is already running (long press stops it)");
-    else if (batch.phase() != Phase::Ready)   Serial.println("TEST menu: a batch is running - stop it first");
-    else {
-      testMenu   = true;
-      menuChoice = 0;
-      Serial.println("TEST menu: short press = next choice, long press = go");
-    }
-  }
 
   // Start the watchdog LAST, so the slow start-up above can't trip it.
   Watchdog::begin(WATCHDOG_TIMEOUT_S);

@@ -32,6 +32,12 @@ void Batch::selectNextProfile() {
                 PROFILE_NAME[profileIndex(profile_)], PROFILE_LOSS[profileIndex(profile_)]);
 }
 
+void Batch::selectProfile(Profile p) {
+  if (phase_ != Phase::Ready || p == profile_) return;
+  profile_ = p;
+  Serial.printf("Profile: back to %s\n", PROFILE_NAME[profileIndex(profile_)]);
+}
+
 void Batch::start() {
   if (phase_ != Phase::Ready) return;
   Serial.printf("START - profile %s\n", PROFILE_NAME[profileIndex(profile_)]);
