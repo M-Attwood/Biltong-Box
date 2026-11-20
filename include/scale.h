@@ -14,8 +14,10 @@
 // Both are saved to flash, so a power cut doesn't lose them.
 //
 // Readings are averaged over the last 10 (one second) to smooth out noise.
-// Health: STARTING / OK / MISSING, like the climate sensor. A missing scale is
-// NOT a fault: the box keeps drying on temperature and humidity alone.
+// Health: STARTING / OK / MISSING, like the climate sensor. MISSING covers a
+// silent chip, a reading stuck at its limit (load cell unplugged), and a DOUT
+// wire stuck LOW or unplugged. A missing scale is NOT a fault: the box keeps
+// drying on temperature and humidity alone.
 
 #pragma once
 #include <Arduino.h>

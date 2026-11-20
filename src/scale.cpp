@@ -11,6 +11,11 @@ constexpr int32_t RAW_MAX = 0x7FFFFF;    // the largest 24-bit signed number (+8
 constexpr int32_t RAW_MIN = -0x800000;   // the smallest (-8,388,608)
 constexpr uint8_t FAILURES_TO_MISSING = 3;
 
+// A new reading only comes every 100 ms, so don't look for one sooner than this
+// after the last. It also stops a DOUT wire stuck LOW (which looks "ready" all
+// the time) from making us clock the chip on every single pass of loop().
+constexpr uint32_t MIN_READ_GAP_MS = 50;
+
 // While we clock out the 24 bits, nothing may interrupt us for long: if the
 // clock pin stays HIGH for more than about 60 us the chip thinks we want it to
 // power down. A "critical section" pauses interrupts for the ~50 us it takes.
@@ -22,7 +27,8 @@ Scale::Scale(int sckPin, int doutPin) : sck_(sckPin), dout_(doutPin) {}
 void Scale::begin() {
   digitalWrite(sck_, LOW);          // SCK must idle LOW, or the chip powers down
   pinMode(sck_, OUTPUT);
-  pinMode(dout_, INPUT);            // GPIO 34: input-only. The chip drives it, no pull-up needed
+  pinMode(dout_, INPUT);            // GPIO 34: input-only, no internal pull-up. The chip drives it;
+                                    // the external 10k (R9) pulls it HIGH if the wire comes off
 
   prefs_.begin("biltongscale", /*readOnly=*/false);
   zero_          = prefs_.getInt("zero", 0);
@@ -33,6 +39,9 @@ void Scale::begin() {
 
 bool Scale::update() {
   const uint32_t now = millis();
+
+  // Too soon after the last reading for a new one to exist: don't even look.
+  if (now - lastReadingMs_ < MIN_READ_GAP_MS) return false;
 
   // DOUT HIGH = "not ready yet". Readings should come every 100 ms; if none
   // arrives for SCALE_TIMEOUT_MS, count it as a failure.
@@ -46,6 +55,15 @@ bool Scale::update() {
 
   const int32_t raw = readRaw();
   lastReadingMs_ = now;
+
+  // After the 25th pulse a healthy chip lets DOUT go HIGH ("busy") until the
+  // next reading is ready, about 100 ms later. Still LOW means DOUT is shorted
+  // to GND or the chip is dead: the 24 "bits" we just read were all zeros, not
+  // a real reading.
+  if (digitalRead(dout_) == LOW) {
+    recordFailure("DOUT stuck LOW - check the amplifier wiring");
+    return false;
+  }
 
   // A reading stuck at the very top or bottom means the load cell is unplugged
   // (or massively overloaded) - the amplifier's input has nothing sensible on it.

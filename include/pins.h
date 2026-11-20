@@ -31,7 +31,8 @@ constexpr int PIN_DHT11 = 21;       // board label SDA
 
 // --- Scale (Makerverse load cell amplifier, HX710C) ---
 constexpr int PIN_HX_SCK  = 19;     // board label MISO - amplifier "Sclk" (we drive the clock)
-constexpr int PIN_HX_DOUT = 34;     // board label A2   - amplifier "Dout" (input-only pin; the chip drives it)
+constexpr int PIN_HX_DOUT = 34;     // board label A2   - amplifier "Dout" (input-only pin; the chip drives it).
+                                    // 10k pull-up to 3.3 V (R9): an unplugged wire reads HIGH = "never ready"
 
 // --- Heater (MOSFET module TRIG/PWM input) ---
 // 10k pull-down fitted ACROSS the module's TRIG/PWM and GND pins, so the heater
