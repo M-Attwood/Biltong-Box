@@ -114,6 +114,9 @@ constexpr uint32_t NO_WEIGHT_OFF_MS        = 2UL * 60UL * 1000UL;   // ...cleare
 // x360 = 1 h of batch time every 10 s. Never saved: every boot is x1.
 constexpr uint16_t BATCH_FAST_SPEED = 360;
 
+// The reset: 'R' typed twice within this long forgets the saved batch and test (back to READY).
+constexpr uint32_t RESET_CONFIRM_MS = 3000;
+
 // The TEST menu: this many quick short presses in READY open it.
 constexpr uint8_t  MENU_TAPS        = 5;
 constexpr uint32_t MENU_TAP_GAP_MS  = 600;     // each press within this long of the one before

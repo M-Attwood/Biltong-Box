@@ -57,6 +57,7 @@ public:
   bool start(Program p);
   void stop(const char* why);           // abandon it (keys, button)
   void acknowledge();                   // "seen it": Finished -> Idle (a button press)
+  void forget();                        // the 'R R' reset: stop it if running, wipe its saved place
   void update(const TestInputs& in);    // call every loop
   void dumpLatestLog() { log_.dumpLatest(); }
 

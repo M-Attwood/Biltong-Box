@@ -56,6 +56,7 @@
 //   p   = control debug: print every heater PI step (10 s) and fan humidity step (2 min)
 //   s   = bench speed-up: the batch clock runs x360 (1 h = 10 s). Off at every boot
 //   i   = heat test (start / stop)   v = check test   q = quick test (30 min)   g = send the last test log
+//   R R = RESET (capital R, twice within 3 s): forget the saved batch and test, back to READY
 //   0-9 = fan speed 0-90 %      f = fan 100 %      t = tach debug (raw vs clean rpm)
 //   +   = heater up 10 %        -  = heater down 10 %   x = heater OFF
 //   z   = scale zero (EMPTY rack)   c = calibrate (known mass on)   w = scale raw view
@@ -182,6 +183,20 @@ void enterAuto(const char* why) {
   stopTest(why);
   controlMode = ControlMode::Auto;
   Serial.printf("Mode: AUTO (%s)\n", why);
+}
+
+// 'R' twice: forget the saved batch and test, and go back to a fresh READY.
+// (Unplugging resumes them ON PURPOSE - a power cut mustn't ruin a batch -
+// so this is the deliberate way to start clean.) Keeps the scale calibration,
+// the profile choice and the log files.
+void resetToReady() {
+  testMenu = false;
+  testRun.forget();                // stops a running test, wipes its saved place
+  controlMode = ControlMode::Auto;
+  batch.setSpeed(1);
+  batch.stop();                    // any phase -> READY; BatchStore saves READY straight away
+  display.showMain();
+  Serial.println("RESET: saved batch and test forgotten - READY (scale calibration, profile and logs kept)");
 }
 
 // During a batch, don't let a forgotten MANUAL run for days.
@@ -342,6 +357,19 @@ void handleSerialKeys() {
           testRun.dumpLatestLog();
         }
         break;
+      case 'R': {
+        // Two R's within RESET_CONFIRM_MS: one stray key can't wipe a batch.
+        static uint32_t firstRMs = 0;   // static: remembered between calls
+        const uint32_t now = millis();
+        if (firstRMs != 0 && now - firstRMs <= RESET_CONFIRM_MS) {
+          firstRMs = 0;
+          resetToReady();
+        } else {
+          firstRMs = now;
+          Serial.println("RESET? Type R again within 3 s: forgets the saved batch and test, back to READY");
+        }
+        break;
+      }
       case 'l': batchLog.listFiles();   break;
       case 'd':
         heater.update(false);   // the dump blocks loop() for a while: heater OFF first
@@ -641,6 +669,7 @@ void setup() {
   Serial.printf("Heater capped at %u %% for testing\n", HEATER_MAX_PCT);
   Serial.println("Scale keys: z = zero (EMPTY rack), c = calibrate (known mass on), w = raw view");
   Serial.println("Tests: i = heat, v = check, q = quick (30 min), g = send the last test log (or 5 quick presses in READY)");
+  Serial.println("Reset: R twice = forget the saved batch and test, back to READY");
 
   // I2C bus at 100 kHz (standard speed: reliable over the ~40 cm sensor lead).
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 100000);

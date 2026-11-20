@@ -176,6 +176,12 @@ void TestRun::acknowledge() {
   save();
 }
 
+void TestRun::forget() {
+  if (state_ == State::Running) stop("reset");   // notes it in the log first
+  state_ = State::Idle;
+  prefs_.remove("run");                           // nothing left to resume after a reboot
+}
+
 void TestRun::save() {
   Record r{};
   r.version      = RECORD_VERSION;
