@@ -70,6 +70,17 @@ constexpr uint8_t  FAN_DONE_PCT         = 20;    // finished: keep air moving un
 constexpr uint8_t  FAN_SENSOR_FAULT_PCT = 30;    // no temp/RH reading: a steady "blind" breeze
 constexpr uint8_t  FAN_FULL_PCT         = 100;   // fan stall (best chance to restart) and over-temp (cool down)
 
+// The brain takes a temperature/humidity sample this often, and decides on averages.
+constexpr uint32_t CONTROL_SAMPLE_MS = 1000;   // 1 sample a second
+
+// Heater PI loop (temperature). Starting values worked out from the tub's
+// physics: 60 W lifts it ~4.5 C (gain ~0.045 C per %), time constant ~15 min.
+// "Lambda tuning" with a 15 min response: Kp = 1 / gain, Ti = time constant.
+// Tune from the batch logs in step 11 (empty 24 h test run).
+constexpr float    HEATER_KP          = 20.0f;          // % heat per C below the aim
+constexpr float    HEATER_TI_S        = 15.0f * 60.0f;  // integral time: 15 min
+constexpr uint8_t  HEATER_PI_SAMPLES  = 10;             // one PI step per 10 samples = every 10 s
+
 // Manual mode: during a batch, go back to AUTO this long after the last manual key.
 // (In READY there's no time-out, so bench tests can take as long as they like.)
 constexpr uint32_t MANUAL_TIMEOUT_MS = 60UL * 60UL * 1000UL;   // 1 hour

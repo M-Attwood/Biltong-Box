@@ -1,9 +1,7 @@
 // climate_control.cpp - see climate_control.h for the behaviour.
 
 #include "climate_control.h"
-#include "config.h"
 #include "faults.h"
-#include "recipe.h"
 
 using Phase = Batch::Phase;
 
@@ -18,6 +16,8 @@ void ClimateControl::update(const Batch& batch, const ClimateSensor& climate, bo
 
   // Every other state: no heat, and a fixed fan speed.
   heaterPct_ = 0;
+  targetC_   = NAN;
+  tempAvg_.clear();   // samples from before a pause/fault are stale by the time it carries on
   switch (phase) {
     case Phase::Paused: fanPct_ = FAN_PAUSED_PCT;                  break;
     case Phase::Fault:  fanPct_ = faultFanPct(batch.faultCode());  break;
@@ -35,25 +35,57 @@ void ClimateControl::runDrying(Phase phase, const ClimateSensor& climate, bool h
 
   // A new drying phase (or the first one): start the fan at that phase's value.
   if (phase != lastDrying_) {
+    // A brand-new batch starts with no heat "learned" yet. Later phase changes
+    // keep the PI's integral: it's the box's heat loss, still about right.
+    if (lastDrying_ == Phase::Ready) heaterPi_.startFrom(0.0f);
     lastDrying_ = phase;
     dryFanPct_  = t->fanStartPct;              // -> = "the member of the struct this pointer points to"
     Serial.printf("Control: %s - aim %.1f C, %.0f-%.0f %%RH, fan %u-%u %%\n",
                   Batch::phaseName(phase), t->tempC, t->rhLow, t->rhHigh, t->fanMinPct, t->fanMaxPct);
   }
+  targetC_ = t->tempC;
+
+  // One sample a second (only good readings count).
+  const uint32_t now = millis();
+  if (now - lastSampleMs_ >= CONTROL_SAMPLE_MS) {
+    lastSampleMs_ = now;
+    if (climate.ok()) tempAvg_.add(climate.temperatureC());
+  }
+
+  runHeaterPi(*t, heaterAllowed);              // *t = "the struct t points to"
 
   // Keep the fan inside the phase's range (e.g. after taking over from a manual 0 %).
   dryFanPct_ = constrain(dryFanPct_, t->fanMinPct, t->fanMaxPct);
+  fanPct_    = dryFanPct_;                     // piece 3 adds the humidity band
+}
 
-  heaterPct_ = 0;            // piece 2 replaces this with the PI loop
-  fanPct_    = dryFanPct_;   // piece 3 adds the humidity band
+// Every HEATER_PI_SAMPLES samples (10 s): one PI step on their average.
+void ClimateControl::runHeaterPi(const PhaseTargets& t, bool heaterAllowed) {
+  if (tempAvg_.count() >= HEATER_PI_SAMPLES) {
+    const float avgC = tempAvg_.mean();
+    const float dtS  = HEATER_PI_SAMPLES * CONTROL_SAMPLE_MS / 1000.0f;   // 10 s
+    tempAvg_.clear();
 
-  (void)climate;             // not used yet: "(void)" tells the compiler that's on purpose
-  (void)heaterAllowed;
+    // heaterAllowed = false (an interlock is blocking the heat, e.g. the fan
+    // is still spinning up): the box isn't getting our heat, so don't let the
+    // integral "learn" from it.
+    heaterPi_.update(t.tempC, avgC, dtS, heaterAllowed);
+
+    if (debug_) {
+      Serial.printf("PI: aim %.1f  avg %.2f C  error %+.2f  ->  P %+.1f + I %.1f = %.1f %%%s%s\n",
+                    t.tempC, avgC, t.tempC - avgC, heaterPi_.pTerm(), heaterPi_.iTerm(),
+                    heaterPi_.output(), heaterPi_.atMax() ? "  (at the limit)" : "",
+                    heaterAllowed ? "" : "  (heater blocked: I frozen)");
+    }
+  }
+
+  // Between steps, keep using the last answer. lroundf() rounds to the nearest whole %.
+  heaterPct_ = static_cast<uint8_t>(lroundf(heaterPi_.output()));
 }
 
 void ClimateControl::takeOverFrom(uint8_t heaterPct, uint8_t fanPct) {
-  (void)heaterPct;           // piece 2: the PI loop starts from this
-  dryFanPct_ = fanPct;       // the fan carries on from where you left it
+  heaterPi_.startFrom(heaterPct);   // the next PI step carries on from your heater %
+  dryFanPct_ = fanPct;              // the fan carries on from where you left it
 }
 
 // Which fan speed suits each fault. (The heater is off for every fault.)

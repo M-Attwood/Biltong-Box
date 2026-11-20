@@ -37,6 +37,7 @@
 //   l = list the log files      d = dump the current batch's log
 //   h = HANG the loop on purpose, to prove the watchdog reboots the board
 //   a   = AUTO (the fan and heater keys below switch to MANUAL)
+//   p   = PI debug: print every heater PI step (aim, average, P, I, output)
 //   0-9 = fan speed 0-90 %      f = fan 100 %      t = tach debug (raw vs clean rpm)
 //   +   = heater up 10 %        -  = heater down 10 %   x = heater OFF
 //   z   = scale zero (EMPTY rack)   c = calibrate (known mass on)   w = scale raw view
@@ -107,11 +108,11 @@ void enterManual() {
   Serial.println("Mode: MANUAL - your keys drive the fan and heater ('a' = back to AUTO)");
 }
 
-// Back to AUTO, starting from the outputs as they are now, so nothing jumps.
+// Back to AUTO. Nothing jumps: all through MANUAL, handleControl() kept the
+// brain in step with your settings, so it carries on from exactly there.
 void enterAuto(const char* why) {
   if (controlMode == ControlMode::Auto) return;
   controlMode = ControlMode::Auto;
-  control.takeOverFrom(heater.percent(), fan.percent());
   Serial.printf("Mode: AUTO (%s)\n", why);
 }
 
@@ -167,6 +168,10 @@ void handleSerialKeys() {
       case 'a':
         if (controlMode == ControlMode::Auto) Serial.println("Mode: already AUTO");
         else                                  enterAuto("'a' pressed");
+        break;
+      case 'p':
+        control.setDebug(!control.debug());
+        Serial.printf("PI debug %s\n", control.debug() ? "ON (a line every PI step, 10 s, while drying)" : "OFF");
         break;
       case 'l': batchLog.listFiles();   break;
       case 'd': batchLog.dumpCurrent(); break;
@@ -236,10 +241,11 @@ void handleEnclosure() {
 
 void handleClimateSensor() {
   if (climate.update()) {
-    Serial.printf("%-6s |   Box: %5.2f C   %5.1f %%RH   |   Fan: %3u %%  %4u rpm   |   Heater: %2u %%",
-                  controlMode == ControlMode::Auto ? "AUTO" : "MANUAL",
-                  climate.temperatureC(), climate.humidity(), fan.percent(), fan.rpm(),
-                  heater.appliedPercent());
+    Serial.printf("%-6s |   Box: %5.2f C", controlMode == ControlMode::Auto ? "AUTO" : "MANUAL",
+                  climate.temperatureC());
+    if (!isnan(control.targetC())) Serial.printf(" (aim %.1f)", control.targetC());
+    Serial.printf("   %5.1f %%RH   |   Fan: %3u %%  %4u rpm   |   Heater: %2u %%",
+                  climate.humidity(), fan.percent(), fan.rpm(), heater.appliedPercent());
     if (tachDebug) Serial.printf("   (raw %5u)", fan.rawRpm());
 
     // Scale: grams once calibrated; otherwise say why there's no weight.
@@ -310,9 +316,12 @@ void handleFaults() {
 
 // ---------- Outputs ----------
 
-// Let the brain work out its heater and fan numbers (always, so they're ready
-// the moment you go back to AUTO). In AUTO, pass them on to the outputs.
+// Let the brain work out its heater and fan numbers. In AUTO, pass them on to
+// the outputs. In MANUAL the keys own the outputs, and the brain is told what
+// they are every loop ("tracking"): otherwise its PI loop would wind up, waiting
+// for heat it isn't in charge of - and 'a' would make the heater jump.
 void handleControl() {
+  if (controlMode == ControlMode::Manual) control.takeOverFrom(heater.percent(), fan.percent());
   control.update(batch, climate, heaterBlockReason() == nullptr);
   if (controlMode != ControlMode::Auto) return;   // MANUAL: the keys own the outputs
 
@@ -373,7 +382,7 @@ void setup() {
   delay(1500);
   Serial.println("\n=== Step 7: automatic control ===");
   Serial.printf("Last restart: %s\n", Watchdog::lastResetReason());
-  Serial.println("Mode: AUTO. Any fan/heater key = MANUAL, a = back to AUTO");
+  Serial.println("Mode: AUTO. Any fan/heater key = MANUAL, a = back to AUTO, p = PI debug");
   Serial.println("Keys: +/- = heater, x = heater off, 0-9/f = fan, t = tach debug, l/d = logs, h = watchdog test");
   Serial.printf("Heater capped at %u %% for testing\n", HEATER_MAX_PCT);
   Serial.println("Scale keys: z = zero (EMPTY rack), c = calibrate (known mass on), w = raw view");
