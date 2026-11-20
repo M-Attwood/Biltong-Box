@@ -2,11 +2,13 @@
 
 #include "progress.h"
 #include "recipe.h"
+#include "warnings.h"
 
 using Phase = Batch::Phase;
 
 namespace {
-constexpr uint32_t HOUR_MS = 60UL * 60UL * 1000UL;
+constexpr uint32_t HOUR_MS        = 60UL * 60UL * 1000UL;
+constexpr uint8_t  NO_WEIGHT_INDEX = 5;   // WARN_NO_WEIGHT = bit 5 -> its name/text in warnings.h
 
 // This phase's weight-loss goal, in % of the start weight.
 // NAN = this phase isn't ended by weight (Drying 1 is ended by time).
@@ -22,7 +24,10 @@ float phaseGoalPct(Phase phase, Profile profile) {
 
 void Progress::update(Batch& batch, const Scale& scale) {
   const Phase shown = batch.displayPhase();   // the drying phase, even under PAUSED / FAULT
-  if (shown == Phase::Done) return;           // finished: keep the final numbers on show
+  if (shown == Phase::Done) {                 // finished: keep the final numbers on show,
+    noWeight_.reset();                        // but the "finishing on time" alert is over
+    return;
+  }
   if (!Batch::isDrying(shown)) {              // READY: no batch
     reset();
     return;
@@ -47,10 +52,26 @@ void Progress::update(Batch& batch, const Scale& scale) {
   if (!Batch::isDrying(phase)) return;
 
   // Weight rules need a start weight AND a working, calibrated scale. Otherwise: time.
-  byWeight_ = !isnan(batch.startWeightG()) && scaleOk && scale.calibrated();
+  const bool scaleUsable = scaleOk && scale.calibrated();
+  byWeight_ = !isnan(batch.startWeightG()) && scaleUsable;
+
+  // NO_WEIGHT: running on time. But not while we're still (normally) waiting
+  // for the start weight, early in the batch, with a working scale.
+  const bool stillWaiting = isnan(batch.startWeightG()) && scaleUsable && t <= START_WEIGHT_WINDOW_MS;
+  updateNoWeight(!byWeight_ && !stillWaiting, t);
 
   takeWeightSample(batch, scale, t);
   checkPhaseEnd(batch);
+}
+
+void Progress::updateNoWeight(bool condition, uint32_t t) {
+  if (!noWeight_.update(condition, t)) return;   // no change
+  if (noWeight_.on()) Serial.printf("WARNING: %s - %s\n", WARN_NAME[NO_WEIGHT_INDEX], WARN_TEXT[NO_WEIGHT_INDEX]);
+  else                Serial.printf("Warning over: %s\n", WARN_NAME[NO_WEIGHT_INDEX]);
+}
+
+uint8_t Progress::warnings() const {
+  return noWeight_.on() ? WARN_NO_WEIGHT : 0;
 }
 
 // A sample every WEIGHT_SAMPLE_MS of batch time; every WEIGHT_SAMPLES of them
@@ -153,4 +174,5 @@ void Progress::reset() {
   toldNoStartWeight_ = false;
   toldEmptyRack_     = false;
   goalReached_.reset();
+  noWeight_.reset();
 }

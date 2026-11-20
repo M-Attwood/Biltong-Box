@@ -28,8 +28,9 @@ class Progress {
 public:
   void update(Batch& batch, const Scale& scale);   // call every loop(), after batch.update()
 
-  float lossPct() const   { return lossPct_; }      // % of the start weight lost (NAN = unknown)
-  bool  byWeight() const  { return byWeight_; }     // true = weight rules, false = time rules right now
+  float   lossPct() const  { return lossPct_; }     // % of the start weight lost (NAN = unknown)
+  bool    byWeight() const { return byWeight_; }    // true = weight rules, false = time rules right now
+  uint8_t warnings() const;                         // WARN_NO_WEIGHT or 0
 
 private:
   void reset();
@@ -51,4 +52,8 @@ private:
 
   // The phase's weight goal: on once it has held for WEIGHT_CONFIRM_MS.
   SlowFlag goalReached_{ WEIGHT_CONFIRM_MS, 0 };
+
+  // The NO_WEIGHT alert: drying without usable weight (batch clock).
+  SlowFlag noWeight_{ NO_WEIGHT_ON_MS, NO_WEIGHT_OFF_MS };
+  void updateNoWeight(bool condition, uint32_t t);
 };

@@ -114,6 +114,10 @@ Display  display;          // the 0.91" OLED
 ClimateControl control;
 enum class ControlMode : uint8_t { Auto, Manual };
 ControlMode controlMode     = ControlMode::Auto;   // always AUTO after a boot / power cut
+
+// Every active warning: the climate ones (bits 0-4) and NO_WEIGHT (bit 5).
+// "|" (OR) merges the two bytes bit by bit.
+uint8_t allWarnings() { return control.warnings() | progress.warnings(); }
 uint32_t    lastManualKeyMs = 0;                   // for the 1 h time-out back to AUTO
 
 // ---------- Auto / manual ----------
@@ -292,7 +296,7 @@ void handleClimateSensor() {
 
     // Active warnings, by name. Bit i of the byte = warning i.
     for (uint8_t i = 0; i < WARN_COUNT; i++) {
-      if (control.warnings() & (1 << i)) Serial.printf("   !%s", WARN_NAME[i]);
+      if (allWarnings() & (1 << i)) Serial.printf("   !%s", WARN_NAME[i]);
     }
     Serial.println();
   }
@@ -427,7 +431,7 @@ void handleDisplay() {
   d.fanPct        = fan.percent();
   d.fanRpm        = fan.rpm();
   d.autoMode      = controlMode == ControlMode::Auto;
-  d.warnings      = control.warnings();
+  d.warnings      = allWarnings();
   display.update(d);
 }
 
@@ -521,6 +525,6 @@ void loop() {
   values.fanPct    = fan.percent();
   values.heaterPct = heater.appliedPercent();
   values.weightG   = scale.grams();          // NAN (empty cell) until calibrated
-  values.warnings  = control.warnings();     // names go in the note column
+  values.warnings  = allWarnings();          // names go in the note column
   batchLog.update(batch, values);
 }

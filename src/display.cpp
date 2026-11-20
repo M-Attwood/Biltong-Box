@@ -40,6 +40,7 @@ const char* profileShort(Profile p) {
 // Each warning / fault as two short words, one per line. Indexed by bit / fault number.
 constexpr const char* WARN_WORDS[WARN_COUNT][2] = {
   { "TEMP",  "LOW"  }, { "TEMP", "HIGH" }, { "RH", "HIGH" }, { "RH", "LOW" }, { "MOULD", "RISK" },
+  { "NO",    "WEIGHT" },
 };
 const char* faultWord(uint8_t code, uint8_t line) {
   switch (code) {

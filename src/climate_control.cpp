@@ -131,7 +131,7 @@ void ClimateControl::runFanBand(const PhaseTargets& t) {
 // this just tells you, so a slow batch has a reason. Comparisons with NAN
 // (no average yet) are always false, so nothing is raised before the first data.
 void ClimateControl::checkWarnings(const PhaseTargets& t) {
-  const bool condition[WARN_COUNT] = {
+  const bool condition[WARN_CLIMATE_COUNT] = {
     heaterPi_.atMax() && lastAvgC_ < t.tempC - WARN_TEMP_LOW_C,    // TEMP_LOW
     heaterPi_.atMin() && lastAvgC_ > t.tempC + WARN_TEMP_HIGH_C,   // TEMP_HIGH
     dryFanPct_ >= t.fanMaxPct && lastAvgRh_ > t.rhHigh,            // RH_HIGH
@@ -140,7 +140,7 @@ void ClimateControl::checkWarnings(const PhaseTargets& t) {
   };
 
   const uint32_t now = millis();
-  for (uint8_t i = 0; i < WARN_COUNT; i++) {
+  for (uint8_t i = 0; i < WARN_CLIMATE_COUNT; i++) {
     if (!warnFlags_[i].update(condition[i], now)) continue;   // no change for this one
 
     const uint8_t bit = 1 << i;

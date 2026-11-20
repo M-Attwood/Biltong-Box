@@ -70,9 +70,9 @@ private:
   // The PI's output can never exceed the heater's real cap - see anti-windup.
   PiController heaterPi_{ HEATER_KP, HEATER_TI_S, 0.0f, static_cast<float>(HEATER_MAX_PCT) };
 
-  // One slow flag per warning, in WARN_ bit order.
+  // One slow flag per climate warning (bits 0-4), in WARN_ bit order.
   uint8_t  warnings_ = 0;
-  SlowFlag warnFlags_[WARN_COUNT] = {
+  SlowFlag warnFlags_[WARN_CLIMATE_COUNT] = {
     { WARN_ON_MS,       WARN_OFF_MS },   // TEMP_LOW
     { WARN_ON_MS,       WARN_OFF_MS },   // TEMP_HIGH
     { WARN_ON_MS,       WARN_OFF_MS },   // RH_HIGH

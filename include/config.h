@@ -106,6 +106,8 @@ constexpr uint16_t WEIGHT_SAMPLES          = 60;                    // ...averag
 constexpr uint32_t WEIGHT_CONFIRM_MS       = 10UL * 60UL * 1000UL;  // a weight goal must hold this long (a bumped rack can't trigger it)
 constexpr float    START_WEIGHT_MIN_G      = 200.0f;                // less = "rack looks empty" (no meat, or not zeroed)
 constexpr uint32_t START_WEIGHT_WINDOW_MS  = 60UL * 60UL * 1000UL;  // no start weight in the first hour = run this batch on time
+constexpr uint32_t NO_WEIGHT_ON_MS         = 2UL * 60UL * 1000UL;   // NO_WEIGHT alert: raised after 2 min without usable weight...
+constexpr uint32_t NO_WEIGHT_OFF_MS        = 2UL * 60UL * 1000UL;   // ...cleared after 2 min with it again
 
 // Bench speed-up ('s' key): the batch clock runs this many times faster.
 // x360 = 1 h of batch time every 10 s. Never saved: every boot is x1.
