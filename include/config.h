@@ -115,6 +115,13 @@ constexpr uint16_t BATCH_FAST_SPEED = 360;
 // (In READY there's no time-out, so bench tests can take as long as they like.)
 constexpr uint32_t MANUAL_TIMEOUT_MS = 60UL * 60UL * 1000UL;   // 1 hour
 
+// --- Display (0.91" SSD1306 OLED, 128 x 32, standing upright: 32 px wide x 128 tall) ---
+// Shares the I2C bus with the SHT41 (GPIO 21/22). See display.h for the screens.
+constexpr uint8_t  OLED_I2C_ADDRESS    = 0x3C;
+constexpr bool     DISPLAY_UPSIDE_DOWN = false;   // text upside down on the box? set true (turns it 180 deg)
+constexpr uint32_t DISPLAY_REFRESH_MS  = 1000;    // redraw once a second (~50 ms of I2C each time at 100 kHz)
+constexpr uint32_t DISPLAY_RETURN_MS   = 30000;   // back to the main screen 30 s after the last button press
+
 // --- Watchdog ---
 // If loop() stops running for this long, the chip reboots itself.
 constexpr uint32_t WATCHDOG_TIMEOUT_S = 5;

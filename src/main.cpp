@@ -9,11 +9,14 @@
 // Scale: weight printed with the climate line. First time: EMPTY rack -> 'z'
 // (zero), then a known mass on the rack -> 'c' (calibrate). Both are saved.
 //
-// Button:
-//   READY      short = next profile, long = START
-//   drying     long  = STOP (back to READY)
-//   DONE       any press = back to READY
-//   FAULT      long  = STOP
+// Button ("short = look, long = act"):
+//   READY      short = next profile,  long = START
+//   drying     short = next screen,   long = STOP (back to READY)
+//   DONE       short = next screen,   long = back to READY
+//   PAUSED / FAULT: as drying
+//
+// Screen (0.91" OLED, upright): 4 screens - Main, Heat + fan, Weight, Alerts.
+// Jumps to Alerts on a fault or a new warning; back to Main 30 s after a press.
 //
 // While drying, AUTO runs a PI loop on temperature (heater) and steps the fan to
 // keep humidity in the phase's band. If a target is out of reach it warns
@@ -72,6 +75,7 @@
 #include "warnings.h"
 #include "progress.h"
 #include "recipe.h"
+#include "display.h"
 
 using Mode  = StatusLeds::Mode;
 using Phase = Batch::Phase;
@@ -104,6 +108,7 @@ Scale scale(PIN_HX_SCK, PIN_HX_DOUT);
 bool  scaleDebug = false;  // 'w' key: also show the scale's raw averaged reading
 
 Progress progress;         // weight loss -> when each phase is finished
+Display  display;          // the 0.91" OLED
 
 // Who drives the heater and fan: the brain (AUTO) or the Serial keys (MANUAL).
 ClimateControl control;
@@ -145,20 +150,17 @@ void handleButton() {
   const Button::Event ev = button.update();
   if (ev == Button::Event::None) return;
 
-  switch (batch.phase()) {
-    case Phase::Ready:
-      if (ev == Button::Event::ShortPress) batch.selectNextProfile();
-      else                                 batch.start();
-      break;
-
-    case Phase::Done:
-      batch.stop();   // any press acknowledges "done"
-      break;
-
-    default:          // drying, paused or fault: only a long press does anything
-      if (ev == Button::Event::LongPress) batch.stop();
-      break;
+  // Short = look, long = act.
+  if (batch.phase() == Phase::Ready) {
+    if (ev == Button::Event::ShortPress) batch.selectNextProfile();
+    else                                 batch.start();
+    display.showMain();   // show the new profile, or the batch starting
+    return;
   }
+
+  // Drying, PAUSED, FAULT or DONE.
+  if (ev == Button::Event::ShortPress) display.nextScreen();
+  else                                 batch.stop();   // STOP, or clear DONE
 }
 
 void handleSerialKeys() {
@@ -403,6 +405,32 @@ void renderLeds() {
   else                               leds.set(Led::Fault, Mode::Off);
 }
 
+// Collect everything the screen shows into one struct, and hand it over.
+void handleDisplay() {
+  DisplayData d;
+  d.phase         = batch.phase();
+  d.dryingPhase   = batch.displayPhase();
+  d.profile       = batch.profile();
+  d.faultCode     = batch.faultCode();
+  d.climateOk     = climate.ok();
+  d.tempC         = climate.temperatureC();
+  d.rh            = climate.humidity();
+  d.targets       = control.targets();
+  d.lossPct       = progress.lossPct();
+  d.byWeight      = progress.byWeight();
+  d.startG        = batch.startWeightG();
+  d.nowG          = scale.grams();
+  d.batchHours    = batch.batchMs() / 3600000.0f;
+  d.speed         = batch.speed();
+  d.heaterPct     = heater.appliedPercent();
+  d.heaterBlocked = heaterBlockReason() != nullptr && heater.percent() > 0;   // wants heat, isn't allowed
+  d.fanPct        = fan.percent();
+  d.fanRpm        = fan.rpm();
+  d.autoMode      = controlMode == ControlMode::Auto;
+  d.warnings      = control.warnings();
+  display.update(d);
+}
+
 // ---------- Main ----------
 
 void setup() {
@@ -428,6 +456,7 @@ void setup() {
   // I2C bus at 100 kHz (standard speed: reliable over the ~40 cm sensor lead).
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 100000);
   sht41.begin(Wire);
+  display.begin(Wire);   // the OLED shares the bus (address 0x3C)
 
   scale.begin();
   if (scale.calibrated()) Serial.println("Scale: zero and calibration loaded from flash");
@@ -482,6 +511,7 @@ void loop() {
   handleHeater();        // interlocks first, then the 2-second ON/OFF window
   renderLeds();
   leds.update();
+  handleDisplay();       // redraws the OLED once a second
   store.update(batch);   // saves to flash only when something changed
 
   // 4. Records
