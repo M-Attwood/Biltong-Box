@@ -5,13 +5,13 @@
 //     base 2 min -> 20 %, 30 %, 40 % ... up to the cap, 1 min each -> cool 5 min
 //     The PC script shows how fast the box warms at each step.
 //
-//   TUNE test (12.5 h, open loop: fixed heater and fan steps)
-//     base 1 h -> heat 3 h -> fan 50 % 2 h -> fan back 1.5 h -> half heat 2 h -> cool 3 h
+//   TUNE test (3 h, open loop: fixed heater and fan steps)
+//     base 15 min -> heat 60 min -> fan 50 % 30 min -> half heat (fan 20 %) 30 min -> cool 45 min
 //     The PC script fits a heat model to it and picks new PI gains.
 //
-//   CHECK test (about 5.75 h, closed loop: the real PI with config.h's gains)
-//     base 45 min -> aim base + 60 % of reach 2 h -> same aim, fan 45 % 1.5 h
-//     -> aim base + 30 % of reach 1.5 h. The PC script measures overshoot and settling.
+//   CHECK test (about 2.75 h, closed loop: the real PI with config.h's gains)
+//     base 15 min -> aim base + 60 % of reach 60 min -> same aim, fan 45 % 45 min
+//     -> aim base + 30 % of reach 45 min. The PC script measures overshoot and settling.
 //
 //   QUICK test (30 min: base 5, heat 10, PI holding base + half the reach 10, cool 5)
 //     Proves the whole chain (menu, log, fetch, analysis) works. Too short to tune from.

@@ -56,7 +56,7 @@
 //   p   = control debug: print every heater PI step (10 s) and fan humidity step (2 min)
 //   s   = bench speed-up: the batch clock runs x360 (1 h = 10 s). Off at every boot
 //   u   = heat test (heater 20 % up to the cap, 1 min a step)   q = quick test (30 min)
-//   i   = tune test (12.5 h)   v = check test   (each: start, or stop it)   g = send the last test log
+//   i   = tune test (3 h)   v = check test (2.75 h)   (each: start, or stop it)   g = send the last test log
 //   R R = RESET (capital R, twice within 3 s): forget the saved batch and test, back to READY
 //   0-9 = fan speed 0-90 %      f = fan 100 %      t = tach debug (raw vs clean rpm)
 //   +   = heater up 10 %        -  = heater down 10 %   x = heater OFF

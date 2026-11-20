@@ -12,7 +12,7 @@ They use two Pythons on your PC:
 
 ## The full loop
 
-1. **On the box:** 5 quick presses in READY, pick **tune**, long press. Leave it 12.5 h (tub empty, door shut, steady room).
+1. **On the box:** 5 quick presses in READY, pick **tune**, long press. Leave it 3 h (tub empty, door shut, steady room).
 2. When the screen says **TEST DONE**: unplug the XT30, plug in USB, close the Serial Monitor, then:
    ```powershell
    & "$env:USERPROFILE\.platformio\penv\Scripts\python.exe" tools\fetch_log.py
@@ -24,7 +24,7 @@ They use two Pythons on your PC:
    ```
    It prints what it found about the box and three lines to paste into `include/config.h`.
    It also saves `_fit.png`, `_tuning.png` and `_summary.txt` next to the CSV.
-4. Paste the lines, build, upload. Then run the **check** test the same way (about 5.75 h) and analyse it:
+4. Paste the lines, build, upload. Then run the **check** test the same way (about 2.75 h) and analyse it:
    it says GOOD, TOO SLOW or TOO TWITCHY.
 
 ## The heat test (about 12 minutes): is the heater working?
@@ -50,16 +50,34 @@ python tools\analyse_test.py ..\test_logs\fake\fake_heat.csv
 python tools\analyse_test.py ..\test_logs\fake\fake_check.csv
 ```
 The fake box's true numbers are printed by `make_fake_test.py`; the analysis should find them.
+By default the fake box is shaped like **your** box (`--box real`, from the 2026-11-20 quick test);
+`--box paper` is the original design estimate.
+
+## The model
+
+Three parts, one after another: **pads → air → heavy parts** (tub walls, hook board, later the meat).
+- The **pads' warm-up lag** delays the heat. Your quick test showed it: the air waited about a minute to
+  move, and kept warming after the heater went off.
+- The **air** is small and fast (about 1 minute at fan 20 %; 30 s flush at fan 90 %).
+- The **heavy parts** are slow (about 12 minutes on your box).
+
+The fit finds all of these, plus the room's drift, from every 10-s row.
 
 ## How the tuning chooses
 
 It simulates the firmware's own PI loop on the fitted model for 90 Kp/Ti pairs.
 A pair is only **safe** if its sensitivity peak Ms ≤ 1.6 (at least 2.7× gain margin
 and 36° phase margin). That has to hold on the fitted model **and** on pessimistic
-versions of it: slower pads, a late sensor, and ±50 % heater strength.
+versions of it: pads twice as slow as fitted, a late sensor, and ±50 % heater strength.
 Of the safe pairs it takes the one with the least error, then the gentlest of
 those within 10 % of it.
 
+**Why 3 hours is enough** (was 12.5 h until 2026-11-21): on fake boxes shaped like
+yours, the 3 h test's model was a bit less exact (lift ~10 % high, the slow time
+constant 15–55 % off), but every pair of gains it recommended was still safe on the
+true box (Ms ≤ 1.6) and settled as fast as the 12.5 h test's. The safety margins absorb
+the extra model error.
+
 **Limits:** with no room sensor, the room is assumed to drift in a straight line,
-so run the test somewhere steady (an inside room, overnight). A test at the 30 %
-heater cap still works, but its time constants are less trustworthy.
+so run the test somewhere steady (an inside room). A test with the heater capped below
+100 % still works, but its time constants are less trustworthy.

@@ -1,10 +1,14 @@
 """Shared maths for the biltong PC tools.
 
-1. BoxModel - the tub as a two-part heat model:
-     air  (fast, small):  dTa/dt = b*u - (g0 + gf*fan)*(Ta - Troom) - h*(Ta - Tm)
+1. BoxModel - the tub as a heat model in two or three parts:
+     pads (optional lag): dP/dt  = (u - P) / tau_p       the heat the pads give lags the heater %
+     air  (fast, small):  dTa/dt = b*P - (g0 + gf*fan)*(Ta - Troom) - h*(Ta - Tm)
      mass (slow, big):    dTm/dt = c*(Ta - Tm)
    u = heater %, fan = fan %. Ta is what the SHT41 measures. Tm stands for
    everything heavy that soaks up heat (tub walls, hook board, meat).
+   tau_p = 0 means no pad lag (P = u): the original two-part model. The real
+   box (quick test, 2026-11-20) clearly lags - the air waited ~1 min to move,
+   and kept warming after the heater went off - so fits use the three parts.
    Rates are per second; the box never needs to know its watts or joules.
 
 2. FirmwarePI - a line-for-line copy of src/pi_controller.cpp, so the PC
@@ -21,53 +25,75 @@ DT = 10.0  # seconds per log row / per PI step (TEST_ROW_SAMPLES x 1 s)
 
 
 class BoxModel:
-    def __init__(self, b, g0, gf, h, c):
-        self.b, self.g0, self.gf, self.h, self.c = b, g0, gf, h, c
+    def __init__(self, b, g0, gf, h, c, tau_p=0.0):
+        self.b, self.g0, self.gf, self.h, self.c, self.tau_p = b, g0, gf, h, c, tau_p
+        self.n = 3 if tau_p > 0 else 2          # how many parts (states)
+        self.air = 1 if tau_p > 0 else 0        # which state is the air (what the sensor reads)
         self._cache = {}
 
+    def _continuous(self, fan):
+        """The equations as matrices: dx/dt = A x + B [u, Troom]."""
+        g = self.g0 + self.gf * fan
+        if self.n == 2:                          # x = [Ta, Tm]
+            A = np.array([[-g - self.h, self.h],
+                          [self.c,     -self.c]])
+            B = np.array([[self.b, g],
+                          [0.0,    0.0]])
+        else:                                    # x = [P, Ta, Tm]
+            A = np.array([[-1 / self.tau_p, 0.0,          0.0],
+                          [self.b,          -g - self.h,  self.h],
+                          [0.0,             self.c,      -self.c]])
+            B = np.array([[1 / self.tau_p, 0.0],
+                          [0.0,            g],
+                          [0.0,            0.0]])
+        return A, B
+
     # Exact step-to-step matrices for a constant fan speed over DT seconds:
-    #   x[k+1] = Ad x[k] + Bd [u, Troom]     with x = [Ta, Tm]
+    #   x[k+1] = Ad x[k] + Bd [u, Troom]
     # (the "matrix exponential" turns the continuous equations into exact
     # 10-second jumps - no small-step error, however fast the air part is).
     def matrices(self, fan, dt=DT):
         key = (round(fan, 3), dt)
         if key not in self._cache:
-            g = self.g0 + self.gf * fan
-            A = np.array([[-g - self.h, self.h],
-                          [self.c,     -self.c]])
-            B = np.array([[self.b, g],
-                          [0.0,    0.0]])
-            M = np.zeros((4, 4))
-            M[:2, :2] = A
-            M[:2, 2:] = B
+            A, B = self._continuous(fan)
+            n = self.n
+            M = np.zeros((n + 2, n + 2))
+            M[:n, :n] = A
+            M[:n, n:] = B
             E = expm(M * dt)
-            self._cache[key] = (E[:2, :2], E[:2, 2:])
+            self._cache[key] = (E[:n, :n], E[:n, n:])
         return self._cache[key]
 
     def lift(self, u, fan):
-        """Steady-state air temperature above the room, in C."""
+        """Steady-state air temperature above the room, in C. (The pad lag
+        delays the heat but doesn't change where it ends up.)"""
         return self.b * u / (self.g0 + self.gf * fan)
 
     def time_constants(self, fan):
-        """The two time constants (fast, slow) in seconds."""
+        """The air and heavy-part time constants (fast, slow) in seconds - not the pad lag."""
         g = self.g0 + self.gf * fan
         A = np.array([[-g - self.h, self.h], [self.c, -self.c]])
         lam = np.linalg.eigvals(A).real
         return tuple(sorted(-1.0 / lam))
 
+    def start_state(self, ta0, tm0=None, pad0=0.0):
+        x = [ta0, ta0 if tm0 is None else tm0]
+        return np.array([pad0] + x if self.n == 3 else x, dtype=float)
+
     def simulate(self, u, fan, troom, ta0, tm0=None):
-        """Air temperature for each step. u, fan, troom: arrays (one value per DT)."""
+        """Air temperature for each step. u, fan, troom: arrays (one value per DT).
+        Starts from rest: the pads cold (not yet heating), the heavy parts at ta0."""
         n = len(u)
-        x = np.array([ta0, ta0 if tm0 is None else tm0], dtype=float)
+        x = self.start_state(ta0, tm0)
         ta = np.empty(n)
         for k in range(n):
-            ta[k] = x[0]
+            ta[k] = x[self.air]
             Ad, Bd = self.matrices(fan[k])
             x = Ad @ x + Bd @ np.array([u[k], troom[k]])
         return ta
 
     def params(self):
-        return dict(b=self.b, g0=self.g0, gf=self.gf, h=self.h, c=self.c)
+        return dict(b=self.b, g0=self.g0, gf=self.gf, h=self.h, c=self.c, tau_p=self.tau_p)
 
 
 class FirmwarePI:
@@ -116,15 +142,15 @@ def closed_loop(model, kp, ti_s, cap, aim, fan, troom, t0, gain=1.0, heater_lag_
     pi = FirmwarePI(kp, ti_s, 0.0, cap)
     pi.start_from(0.0)
     n = len(aim)
-    x = np.array([t0, t0], dtype=float)
+    x = model.start_state(t0)
     ta = np.empty(n)
     heat = np.empty(n)
     seen = [t0] * (delay_steps + 1)        # what the sensor reports, oldest first
-    pad = 0.0                              # the heat the pads are really giving
+    pad = 0.0                              # EXTRA pad lag on top of the model's own
     lag = np.exp(-DT / heater_lag_s) if heater_lag_s > 0 else 0.0
     for k in range(n):
-        ta[k] = x[0]
-        seen.append(x[0])
+        ta[k] = x[model.air]
+        seen.append(x[model.air])
         measured = seen.pop(0)
         # The box averages the last 10 s, then takes one PI step, then the
         # heater runs that % (rounded to a whole %) for the next 10 s.
@@ -146,11 +172,13 @@ def sensitivity_peak(model, kp, ti_s, fan=20.0, gain=1.0, heater_lag_s=0.0, dela
     around the unit circle z = e^(jw)."""
     Ad, Bd = model.matrices(fan)
     b = Bd[:, 0]
-    w = np.logspace(-6, np.log10(np.pi), 4000)          # radians per 10-s step
+    w = np.logspace(-6, np.log10(np.pi), 3000)          # radians per 10-s step
     z = np.exp(1j * w)
-    # Air temperature from heat, one step later: first row of (zI - Ad)^-1 b
-    det = (z - Ad[0, 0]) * (z - Ad[1, 1]) - Ad[0, 1] * Ad[1, 0]
-    plant = ((z - Ad[1, 1]) * b[0] + Ad[0, 1] * b[1]) / det
+    # Air temperature from heat, one step later: the air row of (zI - Ad)^-1 b,
+    # solved for every frequency at once ("batched" linear solve).
+    n = model.n
+    zI_A = z[:, None, None] * np.eye(n)[None, :, :] - Ad[None, :, :]
+    plant = np.linalg.solve(zI_A, np.broadcast_to(b, (len(z), n))[..., None])[:, model.air, 0]
     if heater_lag_s > 0:
         a = np.exp(-DT / heater_lag_s)
         plant = plant * (1 - a) / (1 - a / z)
@@ -189,7 +217,8 @@ def step_metrics(temp, aim, start, end, band):
     """Score one setpoint segment [start, end) of a closed-loop run.
     overshoot: how far past the aim it went (in the direction of the step), C
     settle_min: minutes until it stays within +-band of the aim (None = never)
-    ss_error:   mean (temp - aim) over the segment's last 30 min, C"""
+    ss_error:   mean (temp - aim) over the segment's last quarter (at most 30 min), C -
+                late enough that a 45-min step has finished settling"""
     t = temp[start:end]
     a = aim[start:end]
     going_up = a[0] >= t[0]
@@ -201,6 +230,6 @@ def step_metrics(temp, aim, start, end, band):
     else:
         idx = np.where(outside)[0]
         settle = 0.0 if len(idx) == 0 else (idx[-1] + 1) * DT / 60.0
-    last = max(1, int(1800 / DT))
+    last = max(1, min(int(1800 / DT), len(t) // 4))
     ss = float(np.mean(t[-last:] - a[-last:]))
     return dict(overshoot=overshoot, settle_min=settle, ss_error=ss)

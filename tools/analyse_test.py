@@ -104,12 +104,24 @@ def mean_last(d, s, seconds, mask=None):
     return float(np.mean(d["temp_c"][idx])), float(np.mean(d["t_s"][idx]))
 
 
-# ---------- HEAT test ----------
+def step_names(d):
+    """Each step's name, from the note on its first row ("start base" -> "base")."""
+    return {s: d["note"][step_rows(d, s)[0]].replace("start ", "")
+            for s in sorted(set(int(x) for x in d["step"]))}
 
-def fit_heat(d, room_a, t_a, room_b, t_b, room_order=1):
-    """Fit the 5 box numbers AND the room. The room is a polynomial in time
-    (order 1 = a straight line; 2-3 = gently curved), anchored by the base and
-    cool-down steps, where the heater is off and the box shows the room."""
+
+def find_step(d, name, default=None):
+    """The step number called `name` - so a shorter or reordered script still works."""
+    return next((s for s, n in step_names(d).items() if n == name), default)
+
+
+# ---------- TUNE test ----------
+
+def fit_tune(d, room_a, t_a, room_b, t_b):
+    """Fit the 6 box numbers (including the pads' warm-up lag) AND the room - a
+    straight line, anchored by the base and cool-down steps, where the heater is
+    off and the box shows the room. Tried from several starting guesses for the
+    pad lag; the best fit wins (least-squares can settle in the wrong dip)."""
     t, temp, u, fan = d["t_s"], d["temp_c"], d["heater_pct"], d["fan_eff"]
     u = np.nan_to_num(u)
     valid = d["valid"].copy()
@@ -121,12 +133,12 @@ def fit_heat(d, room_a, t_a, room_b, t_b, room_order=1):
     slope0 = (room_b - room_a) / ((t_b - t_a) / 3600.0) if t_b > t_a else 0.0
 
     def model_of(p):
-        return BoxModel(*p[:5])
+        return BoxModel(*p[:6])
 
     hours = (t - t_a) / 3600.0
 
     def room_of(p):
-        return sum(p[5 + i] * hours ** i for i in range(room_order + 1))
+        return p[6] + p[7] * hours
 
     def simulate(p):
         m, room = model_of(p), room_of(p)
@@ -145,17 +157,21 @@ def fit_heat(d, room_a, t_a, room_b, t_b, room_order=1):
         return np.nan_to_num(r)
 
     # Starting guess: the end of the full-heat step gives the lift per %.
-    heat_end, _ = mean_last(d, 2, 600, d["valid"])
+    heat_end, _ = mean_last(d, find_step(d, "heat", 2), 600, d["valid"])
     cap_used = np.nanmax(u) if np.nanmax(u) > 0 else 100.0
     k20 = max((heat_end - room_a) / cap_used, 1e-3) if not math.isnan(heat_end) else 0.045
     g20 = 0.025
-    extra = room_order - 1                       # curve terms beyond the straight line
-    p0 = [k20 * g20, 0.7 * g20, 0.3 * g20 / 20, 0.025, 1e-3, room_a, slope0] + [0.0] * extra
-    lo = [1e-6, 1e-5, 0.0, 1e-4, 1e-6, room_a - 3, -3.0] + [-1.0 / 3 ** i for i in range(extra)]
-    hi = [1e-1, 1.0, 1e-2, 1.0, 1e-1, room_a + 3, 3.0] + [1.0 / 3 ** i for i in range(extra)]
-    p0 = [min(max(v, l * 1.01 + 1e-12), h * 0.99) for v, l, h in zip(p0, lo, hi)]
-    fit = least_squares(residuals, p0, bounds=(lo, hi), x_scale="jac")
-    p = fit.x
+    #        b          g0         gf              h      c     pad lag  room    room drift
+    lo = [1e-6,      1e-5,      0.0,            1e-4,  1e-6,  5.0,     room_a - 3, -3.0]
+    hi = [1e-1,      1.0,       1e-2,           1.0,   1e-1,  1800.0,  room_a + 3,  3.0]
+    best = None
+    for pad_guess in (30.0, 120.0, 400.0):
+        p0 = [k20 * g20, 0.7 * g20, 0.3 * g20 / 20, 0.025, 1e-3, pad_guess, room_a, slope0]
+        p0 = [min(max(v, l * 1.01 + 1e-12), h * 0.99) for v, l, h in zip(p0, lo, hi)]
+        fit = least_squares(residuals, p0, bounds=(lo, hi), x_scale="jac")
+        if best is None or fit.cost < best.cost:
+            best = fit
+    p = best.x
     return model_of(p), room_of(p), simulate(p), valid, p
 
 
@@ -172,11 +188,17 @@ def fopdt(model, cap, fan=20.0):
     return final / cap, tau, theta
 
 
+def robust_cases(model):
+    """The fixed pessimistic boxes, plus one built from THIS box: pads twice as
+    slow as the fit says, and the sensor 30 s late."""
+    return ROBUST_CASES + [dict(gain=1.0, heater_lag_s=max(120.0, model.tau_p), delay_steps=3)]
+
+
 def tune(model, cap, base_c):
     """Try every Kp/Ti pair on the grid. A pair only counts as SAFE if:
       - its sensitivity peak Ms <= MS_LIMIT on the fitted model AND on every
-        pessimistic box in ROBUST_CASES (a model with no delays always says
-        "more gain is better"; the real box has delays the model can't see), and
+        pessimistic box in robust_cases() (a model always says "more gain is
+        better"; the real box has delays the model can't see), and
       - the simulated check test on the fitted model has little overshoot and settles.
     Of the safe pairs: the smallest error area wins, then the gentlest of
     those within 10 % of it."""
@@ -196,9 +218,10 @@ def tune(model, cap, base_c):
         return dict(kp=kp, ti_min=ti_min, iae=iae, up=up, down=down, fan_dev=fan_dev, ok=ok, ta=ta, heat=heat)
 
     results = []
+    cases = robust_cases(model)
     for kp in KP_GRID:
         for ti in TI_GRID_MIN:
-            ms = max(sensitivity_peak(model, kp, ti * 60, **c) for c in ROBUST_CASES)
+            ms = max(sensitivity_peak(model, kp, ti * 60, **c) for c in cases)
             r = run(kp, ti, ROBUST_CASES[0])          # the fitted model, with the heater limits
             r["ms"] = ms
             r["safe"] = r["ok"] and ms <= MS_LIMIT
@@ -221,7 +244,7 @@ def analyse_tune(meta, d, args, out_base):
 
     room_a, t_a = mean_last(d, 1, 600, d["valid"])
     last = int(np.nanmax(d["step"]))
-    room_b, t_b = (mean_last(d, 6, 600, d["valid"]) if last == 6 else (math.nan, math.nan))
+    room_b, t_b = (mean_last(d, last, 600, d["valid"]) if step_names(d)[last] == "cool" else (math.nan, math.nan))
     if math.isnan(room_a):
         sys.exit("No good temperatures in the base step - can't analyse.")
     if math.isnan(room_b):
@@ -231,17 +254,18 @@ def analyse_tune(meta, d, args, out_base):
     say(f"TUNE test, heater cap {cap_file} % in the test. Rows: {len(d['t_s'])}, "
         f"reboots: {d['seg'].max()}, rows without a turning fan: {int(np.sum(d['rpm'] < MIN_RPM))}")
     if cap_file < 100:
+        lift_cfg = float(meta.get("lift_at_100", 4.5))
         say(f"NOTE: the heater was capped at {cap_file} %, so it only lifted the box about "
-            f"{cap_file / 100 * 4.5:.1f} C - small next to how much a room wobbles. Trust the time "
+            f"{cap_file / 100 * lift_cfg:.1f} C - small next to how much a room wobbles. Trust the time "
             f"constants less; re-run at 100 % (LATER #7) for the real numbers.")
     say(f"Room (heater off): {room_a:.2f} C at the start, {room_b:.2f} C at the end")
 
-    m, room, sim, valid, p = fit_heat(d, room_a, t_a, room_b, t_b)
+    m, room, sim, valid, p = fit_tune(d, room_a, t_a, room_b, t_b)
     res = (sim - d["temp_c"])[valid]
     rms = float(np.sqrt(np.mean(res ** 2)))
     say(f"Model fit: RMS error {rms:.3f} C over {int(valid.sum())} rows "
         f"({'good' if rms < 0.1 else 'OK' if rms < 0.2 else 'POOR - look at the plot'})")
-    say(f"Room drift found by the fit: {p[6]:+.2f} C per hour")
+    say(f"Room drift found by the fit: {p[7]:+.2f} C per hour")
 
     lift20, lift50 = m.lift(100, 20), m.lift(100, 50)
     fast, slow = m.time_constants(20)
@@ -251,11 +275,12 @@ def analyse_tune(meta, d, args, out_base):
     say(f"  Lift at 100 % heat: {lift20:.2f} C with the fan at 20 %, {lift50:.2f} C at 50 %"
         f"  (more air costs {lift20 - lift50:.2f} C)")
     say(f"  At this test's cap ({cap_file} %): {m.lift(cap_file, 20):.2f} C")
-    say(f"  Time constants at fan 20 %: {fast:.0f} s (air) and {slow / 60:.1f} min (heavy parts)")
+    say(f"  Pads' warm-up lag: {m.tau_p:.0f} s. Time constants at fan 20 %: {fast:.0f} s (air) and "
+        f"{slow / 60:.1f} min (heavy parts)")
     say(f"  As one simple lag: gain {k:.4f} C per %, time constant {tau / 60:.1f} min, dead time {theta:.0f} s")
 
     # Is the box linear? Compare the model on the half-heat step.
-    half = step_rows(d, 5)
+    half = step_rows(d, find_step(d, "half", -1))
     half = half[valid[half]]
     if len(half) > 30:
         bias = float(np.mean((sim - d["temp_c"])[half[-30:]]))
@@ -278,7 +303,7 @@ def analyse_tune(meta, d, args, out_base):
     if now is None:   # current gains aren't on the grid: simulate them too
         ta, heat = closed_loop(m, kp_now, ti_now, cap, aim, fan, np.full(len(aim), room_a), room_a)
         now = dict(kp=kp_now, ti_min=ti_now / 60, ta=ta, heat=heat,
-                   ms=max(sensitivity_peak(m, kp_now, ti_now, **c) for c in ROBUST_CASES),
+                   ms=max(sensitivity_peak(m, kp_now, ti_now, **c) for c in robust_cases(m)),
                    up=step_metrics(ta, aim, marks[0], marks[1], band),
                    down=step_metrics(ta, aim, marks[2], len(aim), band),
                    fan_dev=float(np.max(np.abs(ta[marks[1]:marks[2]] - aim[marks[1]:marks[2]]))),
@@ -401,7 +426,7 @@ def analyse_check(meta, d, args, out_base):
     if too_twitchy:
         say("VERDICT: TOO TWITCHY - it overshoots. Try gentler gains: lower Kp and/or longer Ti.")
     elif too_slow:
-        say("VERDICT: TOO SLOW - it takes too long to reach the aim. Use the heat test's recommended "
+        say("VERDICT: TOO SLOW - it takes too long to reach the aim. Use the tune test's recommended "
             "gains (faster), or shorten Ti a step.")
     else:
         say("VERDICT: GOOD - keep these gains.")
@@ -577,7 +602,7 @@ def analyse_quick(meta, d, args, out_base):
 
     say()
     say("VERDICT: " + ("WORKS - the menu, heater, PI, log and fetch all did their job. Ready for the "
-                       "overnight tune test." if ok else "SOMETHING'S OFF - see the notes above."))
+                       "3-hour tune test." if ok else "SOMETHING'S OFF - see the notes above."))
 
     if not args.no_plots:
         import matplotlib

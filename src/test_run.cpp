@@ -21,20 +21,22 @@ struct TestStep {
 namespace {
 using K = TestKind;   // a short nickname, to keep the tables below readable
 
+// Step lengths from the 2026-11-20 quick test: the real box's heavy parts settle
+// in ~12 min, the pads lag a few minutes. Tried on fake boxes shaped like it, a
+// 3 h tune test gave gains as good and as safe as the old 12.5 h one.
 //                          name    min  kind      level  fan
 constexpr TestStep TUNE_TEST[] = {
-  { "base",   60, K::Share, 0.0f, 20 },   // heater off: the room reference
-  { "heat",  180, K::Share, 1.0f, 20 },   // full heat: gain, time constant, dead time
-  { "fan",   120, K::Share, 1.0f, 50 },   // more air: how much heat it carries away
-  { "fanbk",  90, K::Share, 1.0f, 20 },   // fan back: same on the way back?
-  { "half",  120, K::Share, 0.5f, 20 },   // half heat: is the box linear?
-  { "cool",  180, K::Share, 0.0f, 20 },   // heater off: cooling, and a 2nd room reading
+  { "base",   15, K::Share, 0.0f, 20 },   // heater off: the room reference
+  { "heat",   60, K::Share, 1.0f, 20 },   // full heat: gain, time constants, pad lag
+  { "fan",    30, K::Share, 1.0f, 50 },   // more air: how much heat it carries away
+  { "half",   30, K::Share, 0.5f, 20 },   // fan back AND half heat: is the box linear?
+  { "cool",   45, K::Share, 0.0f, 20 },   // heater off: cooling, and a 2nd room reading
 };
 constexpr TestStep CHECK_TEST[] = {
-  { "base",   45, K::Share, 0.0f, 20 },   // heater off: the room reference
-  { "aim",   120, K::Aim,   0.6f, 20 },   // setpoint step: overshoot, settling
-  { "fan",    90, K::Aim,   0.6f, 45 },   // same aim, more air: does the PI recover?
-  { "down",   90, K::Aim,   0.3f, 20 },   // setpoint step down
+  { "base",   15, K::Share, 0.0f, 20 },   // heater off: the room reference
+  { "aim",    60, K::Aim,   0.6f, 20 },   // setpoint step: overshoot, settling
+  { "fan",    45, K::Aim,   0.6f, 45 },   // same aim, more air: does the PI recover?
+  { "down",   45, K::Aim,   0.3f, 20 },   // setpoint step down
 };
 // A 30-minute taste of both, to prove the whole chain (menu, log, fetch,
 // analysis) works before trusting it with an overnight run. Too short for real tuning.

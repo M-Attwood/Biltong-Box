@@ -29,12 +29,18 @@ P_MAX = 55.0                         # W at 100 % (supply sag: a bit under 60)
 TRUE = BoxModel(b=P_MAX / 100.0 / C_AIR, g0=UA_WALLS / C_AIR, gf=UA_PER_FAN_PCT / C_AIR,
                 h=H_COUPLE / C_AIR, c=H_COUPLE / C_MASS)
 
+# A fake box shaped like the REAL one: fitted to the 2026-11-20 quick test plus
+# the fan-90 % cool-down (lift ~4.1 C at 100 %, heavy parts ~12 min, air ~1 min),
+# with a 5-minute pad warm-up lag (the data says "several minutes"; 300 s is mid-range).
+REAL_LIKE = BoxModel(b=2.60e-4, g0=4.16e-3, gf=1.07e-4, h=8.38e-3, c=3.82e-3, tau_p=300.0)
+BOXES = {"paper": TRUE, "real": REAL_LIKE}
+
 # The same scripts as src/test_run.cpp: (name, minutes, kind, level, fan %).
 # kind: "share" = heat at level x the cap, "pct" = heat at exactly level %, "aim" = the PI holds base + level x reach
-TUNE_TEST = [("base", 60, "share", 0.0, 20), ("heat", 180, "share", 1.0, 20), ("fan", 120, "share", 1.0, 50),
-             ("fanbk", 90, "share", 1.0, 20), ("half", 120, "share", 0.5, 20), ("cool", 180, "share", 0.0, 20)]
-CHECK_TEST = [("base", 45, "share", 0.0, 20), ("aim", 120, "aim", 0.6, 20), ("fan", 90, "aim", 0.6, 45),
-              ("down", 90, "aim", 0.3, 20)]
+TUNE_TEST = [("base", 15, "share", 0.0, 20), ("heat", 60, "share", 1.0, 20), ("fan", 30, "share", 1.0, 50),
+             ("half", 30, "share", 0.5, 20), ("cool", 45, "share", 0.0, 20)]
+CHECK_TEST = [("base", 15, "share", 0.0, 20), ("aim", 60, "aim", 0.6, 20), ("fan", 45, "aim", 0.6, 45),
+              ("down", 45, "aim", 0.3, 20)]
 QUICK_TEST = [("base", 5, "share", 0.0, 20), ("heat", 10, "share", 1.0, 20), ("aim", 10, "aim", 0.5, 20),
               ("cool", 5, "share", 0.0, 20)]
 
@@ -64,11 +70,11 @@ def fmt(v, d):
     return "" if v is None or (isinstance(v, float) and math.isnan(v)) else f"{v:.{d}f}"
 
 
-def make(program, script, cap, kp, ti_s, lift_at_100, power_cut_h=None, usb_peek_h=None):
+def make(program, script, cap, kp, ti_s, lift_at_100, power_cut_h=None, usb_peek_h=None, box=TRUE):
     lines = [f"# biltong test,program={program},heater_cap={cap},kp={kp:.2f},ti_s={ti_s:.0f},lift_at_100={lift_at_100:.2f}",
              "t_s,step,heater_cmd,heater_pct,fan_pct,rpm,temp_c,rh_pct,weight_g,aim_c,note"]
     reach = lift_at_100 * cap / 100.0
-    x = np.array([room_c(0), room_c(0)])
+    x = box.start_state(room_c(0))
     t_log = 0          # what the box's clock says (stops during power cuts)
     t_real = 0.0       # what the room's clock says
     pi = FirmwarePI(kp, ti_s, 0.0, cap)
@@ -91,7 +97,7 @@ def make(program, script, cap, kp, ti_s, lift_at_100, power_cut_h=None, usb_peek
             if power_cut_h and not cut_done and t_log >= power_cut_h * 3600:
                 cut_done = True
                 for _ in range(int(25 * 60 / DT)):
-                    Ad, Bd = TRUE.matrices(0.0)
+                    Ad, Bd = box.matrices(0.0)
                     x = Ad @ x + Bd @ np.array([0.0, room_c(t_real)])
                     t_real += DT
                 note = "resumed"
@@ -105,18 +111,18 @@ def make(program, script, cap, kp, ti_s, lift_at_100, power_cut_h=None, usb_peek
                 back_on_12v = True
                 note = "resumed"
 
-            if closed and not math.isnan(x[0]):
-                heat_cmd = int(math.floor(pi.update(aim, x[0] + rng.normal(0, 0.006), DT, not on_usb) + 0.5))
+            if closed and not math.isnan(x[box.air]):
+                heat_cmd = int(math.floor(pi.update(aim, x[box.air] + rng.normal(0, 0.006), DT, not on_usb) + 0.5))
             applied = 0 if on_usb else heat_cmd
             fan_real = 0.0 if on_usb else float(fan)
             rpm = 0 if on_usb else int(fan * 44 + rng.normal(0, 15))
 
-            Ad, Bd = TRUE.matrices(fan_real)
+            Ad, Bd = box.matrices(fan_real)
             x = Ad @ x + Bd @ np.array([applied, room_c(t_real)])
             t_real += DT
             t_log += int(DT)
 
-            ta = x[0] + rng.normal(0, 0.006)                         # 10 x 1 s averages of a 0.02 C-noise sensor
+            ta = x[box.air] + rng.normal(0, 0.006)                         # 10 x 1 s averages of a 0.02 C-noise sensor
             grams = 412.0 + 2.5 * (ta - 22.0) + rng.normal(0, 0.4)   # empty rack, 2.5 g per C of drift
             if i == 0 and k >= (minutes - min(10, minutes // 2)) * 60 / DT:   # same window as the firmware
                 base_samples.append(ta)
@@ -135,13 +141,17 @@ def main():
     ap.add_argument("--kp", type=float, default=20.0, help="PI gain used in the fake check test")
     ap.add_argument("--ti", type=float, default=900.0, help="PI integral time (s) used in the fake check test")
     ap.add_argument("--out", default=".", help="folder for the CSV files")
+    ap.add_argument("--box", choices=sorted(BOXES), default="real",
+                    help="which fake box: 'real' = shaped like your box (default), 'paper' = the design estimate")
     a = ap.parse_args()
+    box = BOXES[a.box]
 
     os.makedirs(a.out, exist_ok=True)
-    tune = make("tune", TUNE_TEST, a.cap, a.kp, a.ti, 4.5, power_cut_h=5.2, usb_peek_h=9.0)
-    check = make("check", CHECK_TEST, a.cap, a.kp, a.ti, 4.5)
-    quick = make("quick", QUICK_TEST, a.cap, a.kp, a.ti, 4.5)
-    heat = make("heat", heat_ramp(a.cap), a.cap, a.kp, a.ti, 4.5)
+    tune_h = sum(step[1] for step in TUNE_TEST) / 60.0
+    tune = make("tune", TUNE_TEST, a.cap, a.kp, a.ti, 4.5, power_cut_h=0.4 * tune_h, usb_peek_h=0.7 * tune_h, box=box)
+    check = make("check", CHECK_TEST, a.cap, a.kp, a.ti, 4.5, box=box)
+    quick = make("quick", QUICK_TEST, a.cap, a.kp, a.ti, 4.5, box=box)
+    heat = make("heat", heat_ramp(a.cap), a.cap, a.kp, a.ti, 4.5, box=box)
     for name, lines in (("fake_tune.csv", tune), ("fake_check.csv", check), ("fake_quick.csv", quick),
                         ("fake_heat.csv", heat)):
         path = os.path.join(a.out, name)
@@ -149,10 +159,10 @@ def main():
             f.write("\n".join(lines) + "\n")
         print(f"wrote {path} ({len(lines)} lines)")
 
-    lo, hi = TRUE.time_constants(20)
-    print(f"TRUE fake box: lift at 100 % heat, fan 20 % = {TRUE.lift(100, 20):.2f} C; "
-          f"at fan 50 % = {TRUE.lift(100, 50):.2f} C; time constants {lo:.0f} s and {hi / 60:.1f} min; "
-          f"load-cell drift 2.5 g/C")
+    lo, hi = box.time_constants(20)
+    print(f"TRUE '{a.box}' fake box: lift at 100 % heat, fan 20 % = {box.lift(100, 20):.2f} C; "
+          f"at fan 50 % = {box.lift(100, 50):.2f} C; pad lag {box.tau_p:.0f} s; time constants {lo:.0f} s "
+          f"and {hi / 60:.1f} min; load-cell drift 2.5 g/C")
 
 
 if __name__ == "__main__":
