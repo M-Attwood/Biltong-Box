@@ -97,6 +97,20 @@ constexpr float    WARN_TEMP_LOW_C  = 1.0f;    // this far below the aim with th
 constexpr float    WARN_TEMP_HIGH_C = 1.5f;    // this far above the aim with the heater off
 constexpr float    WARN_MOULD_RH    = 80.0f;   // %RH
 
+// Weight progress (step 7). All on the BATCH clock, so the 's' speed-up
+// shortens them too. When each phase ends is in recipe.h.
+constexpr uint32_t WEIGHT_SETTLE_MS        = 2UL * 60UL * 1000UL;   // ignore the scale this long after START,
+                                                                    // a pause, a fault, a reboot or the scale coming back
+constexpr uint32_t WEIGHT_SAMPLE_MS        = 1000;                  // a weight sample every second...
+constexpr uint16_t WEIGHT_SAMPLES          = 60;                    // ...averaged over a minute
+constexpr uint32_t WEIGHT_CONFIRM_MS       = 10UL * 60UL * 1000UL;  // a weight goal must hold this long (a bumped rack can't trigger it)
+constexpr float    START_WEIGHT_MIN_G      = 200.0f;                // less = "rack looks empty" (no meat, or not zeroed)
+constexpr uint32_t START_WEIGHT_WINDOW_MS  = 60UL * 60UL * 1000UL;  // no start weight in the first hour = run this batch on time
+
+// Bench speed-up ('s' key): the batch clock runs this many times faster.
+// x360 = 1 h of batch time every 10 s. Never saved: every boot is x1.
+constexpr uint16_t BATCH_FAST_SPEED = 360;
+
 // Manual mode: during a batch, go back to AUTO this long after the last manual key.
 // (In READY there's no time-out, so bench tests can take as long as they like.)
 constexpr uint32_t MANUAL_TIMEOUT_MS = 60UL * 60UL * 1000UL;   // 1 hour

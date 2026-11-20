@@ -2,28 +2,16 @@
 
 #include "batch.h"
 
-namespace {
-// Demo phase lengths, so a whole "batch" runs on the bench in 20 seconds.
-// Real batches take days; lesson 7 replaces this with weight-based rules.
-uint32_t demoPhaseLengthMs(Batch::Phase p) {
-  switch (p) {
-    case Batch::Phase::Drying1:   return 5000;
-    case Batch::Phase::Drying2:   return 10000;
-    case Batch::Phase::Finishing: return 5000;
-    default:                      return 0;
-  }
-}
-}  // namespace
-
 void Batch::begin() {
   lastUpdate_ = millis();
   Serial.printf("Batch: %s, profile %s\n", phaseName(phase_), PROFILE_NAME[profileIndex(profile_)]);
 }
 
 void Batch::update() {
-  // Work out how much time passed since the last call...
+  // Work out how much time passed since the last call. On the bench, 's'
+  // makes the batch clocks run speed_ times faster than real time.
   const uint32_t now = millis();
-  const uint32_t dt  = now - lastUpdate_;
+  const uint32_t dt  = (now - lastUpdate_) * speed_;
   lastUpdate_ = now;
 
   // The batch clock runs for the whole batch, pauses and faults included
@@ -32,19 +20,7 @@ void Batch::update() {
 
   // The phase timer only counts while actually drying. PAUSED and FAULT simply don't
   // add time, so the phase timer "freezes" without any extra bookkeeping.
-  if (!isDrying(phase_)) return;
-  phaseMs_ += dt;
-
-  if (phaseMs_ < demoPhaseLengthMs(phase_)) return;
-
-  // Phase finished: move to the next one.
-  phaseMs_ = 0;
-  switch (phase_) {
-    case Phase::Drying1:   enter(Phase::Drying2);   break;
-    case Phase::Drying2:   enter(Phase::Finishing); break;
-    case Phase::Finishing: enter(Phase::Done);      break;
-    default: break;
-  }
+  if (isDrying(phase_)) phaseMs_ += dt;
 }
 
 // ---------- Commands ----------
@@ -59,16 +35,31 @@ void Batch::selectNextProfile() {
 void Batch::start() {
   if (phase_ != Phase::Ready) return;
   Serial.printf("START - profile %s\n", PROFILE_NAME[profileIndex(profile_)]);
-  phaseMs_ = 0;
-  batchMs_ = 0;
+  phaseMs_      = 0;
+  batchMs_      = 0;
+  startWeightG_ = NAN;   // Progress weighs the meat once the rack has settled
   enter(Phase::Drying1);
 }
 
 void Batch::stop() {
   if (phase_ == Phase::Ready) return;
-  faultCode_ = 0;
-  phaseMs_   = 0;
+  faultCode_    = 0;
+  phaseMs_      = 0;
+  startWeightG_ = NAN;
   enter(Phase::Ready);
+}
+
+void Batch::advance() {
+  // Only from a running drying phase - never while PAUSED or in a FAULT.
+  Phase next;
+  switch (phase_) {
+    case Phase::Drying1:   next = Phase::Drying2;   break;
+    case Phase::Drying2:   next = Phase::Finishing; break;
+    case Phase::Finishing: next = Phase::Done;      break;
+    default:               return;
+  }
+  phaseMs_ = 0;
+  enter(next);
 }
 
 void Batch::pause() {
@@ -124,7 +115,7 @@ const char* Batch::phaseName(Phase p) {
 
 Batch::Snapshot Batch::snapshot() const {
   // displayPhase() turns PAUSED / FAULT into the drying phase underneath.
-  return Snapshot{ displayPhase(), profile_, phaseMs_, batchMs_ };
+  return Snapshot{ displayPhase(), profile_, phaseMs_, batchMs_, startWeightG_ };
 }
 
 void Batch::restore(const Snapshot& s) {
@@ -136,13 +127,15 @@ void Batch::restore(const Snapshot& s) {
     return;   // was READY: nothing to resume
   }
 
-  phase_      = s.phase;
-  resumeTo_   = s.phase;
-  phaseMs_    = s.phaseMs;
-  batchMs_    = s.batchMs;
-  lastUpdate_ = millis();   // don't count the time the power was off
+  phase_        = s.phase;
+  resumeTo_     = s.phase;
+  phaseMs_      = s.phaseMs;
+  batchMs_      = s.batchMs;
+  startWeightG_ = s.startWeightG;
+  lastUpdate_   = millis();   // don't count the time the power was off
   Serial.printf("Batch: RESUMED after restart - %s, profile %s, %.1f s into the phase\n",
                 phaseName(phase_), PROFILE_NAME[profileIndex(profile_)], phaseMs_ / 1000.0);
+  if (!isnan(startWeightG_)) Serial.printf("Batch: start weight %.0f g\n", startWeightG_);
 }
 
 // ---------- Internal ----------

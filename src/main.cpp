@@ -19,6 +19,10 @@
 // keep humidity in the phase's band. If a target is out of reach it warns
 // (!TEMP_LOW etc. on the status line, and in the log) instead of pushing harder.
 //
+// Phases end by weight (Progress): the start weight is taken ~3 min after START;
+// Drying 1 lasts 12 h, Drying 2 ends at 80 % of the profile's target loss,
+// Finishing at the full target. No scale -> Drying 2 / Finishing run on time.
+//
 // Sensor (SHT41 on I2C): a reading every 2 s is printed, with the fan's speed.
 // If the sensor goes missing -> FAULT 1 (red LED flashes once); it recovers by itself.
 //
@@ -42,6 +46,7 @@
 //   h = HANG the loop on purpose, to prove the watchdog reboots the board
 //   a   = AUTO (the fan and heater keys below switch to MANUAL)
 //   p   = control debug: print every heater PI step (10 s) and fan humidity step (2 min)
+//   s   = bench speed-up: the batch clock runs x360 (1 h = 10 s). Off at every boot
 //   0-9 = fan speed 0-90 %      f = fan 100 %      t = tach debug (raw vs clean rpm)
 //   +   = heater up 10 %        -  = heater down 10 %   x = heater OFF
 //   z   = scale zero (EMPTY rack)   c = calibrate (known mass on)   w = scale raw view
@@ -65,6 +70,8 @@
 #include "watchdog.h"
 #include "climate_control.h"
 #include "warnings.h"
+#include "progress.h"
+#include "recipe.h"
 
 using Mode  = StatusLeds::Mode;
 using Phase = Batch::Phase;
@@ -95,6 +102,8 @@ bool   overTemp = false;   // box air at or above MAX_AIR_C (with hysteresis)
 
 Scale scale(PIN_HX_SCK, PIN_HX_DOUT);
 bool  scaleDebug = false;  // 'w' key: also show the scale's raw averaged reading
+
+Progress progress;         // weight loss -> when each phase is finished
 
 // Who drives the heater and fan: the brain (AUTO) or the Serial keys (MANUAL).
 ClimateControl control;
@@ -173,6 +182,12 @@ void handleSerialKeys() {
       case 'a':
         if (controlMode == ControlMode::Auto) Serial.println("Mode: already AUTO");
         else                                  enterAuto("'a' pressed");
+        break;
+      case 's':
+        batch.setSpeed(batch.speed() == 1 ? BATCH_FAST_SPEED : 1);
+        if (batch.speed() == 1) Serial.println("Batch clock: real time");
+        else Serial.printf("Batch clock: x%u - 1 h of batch time every %.0f s (BENCH TEST ONLY, back to x1 at reboot)\n",
+                           batch.speed(), 3600.0f / batch.speed());
         break;
       case 'p':
         control.setDebug(!control.debug());
@@ -263,6 +278,15 @@ void handleClimateSensor() {
     else if (scale.status() != Scale::Status::Ok)         Serial.print("   |   Scale: --");
     else if (!scale.calibrated())                         Serial.print("   |   Scale: not calibrated");
     if (scaleDebug && scale.averageReady())               Serial.printf("   (raw %ld)", static_cast<long>(scale.rawAverage()));
+
+    // Progress: weight lost against the goal, or "time" when it's running on time.
+    if (Batch::isDrying(batch.displayPhase()) || batch.phase() == Phase::Done) {
+      const uint8_t goal = PROFILE_LOSS[profileIndex(batch.profile())];
+      if (!isnan(progress.lossPct())) Serial.printf("   |   Lost %.1f %% of %u %%", progress.lossPct(), goal);
+      if (Batch::isDrying(batch.phase()) && !progress.byWeight()) Serial.print("   |   by TIME");
+      Serial.printf("   |   %.1f h", batch.batchMs() / 3600000.0f);
+      if (batch.speed() != 1) Serial.printf(" (x%u)", batch.speed());
+    }
 
     // Active warnings, by name. Bit i of the byte = warning i.
     for (uint8_t i = 0; i < WARN_COUNT; i++) {
@@ -396,7 +420,7 @@ void setup() {
   delay(1500);
   Serial.println("\n=== Step 7: automatic control ===");
   Serial.printf("Last restart: %s\n", Watchdog::lastResetReason());
-  Serial.println("Mode: AUTO. Any fan/heater key = MANUAL, a = back to AUTO, p = PI debug");
+  Serial.println("Mode: AUTO. Any fan/heater key = MANUAL, a = back to AUTO, p = control debug, s = bench speed-up");
   Serial.println("Keys: +/- = heater, x = heater off, 0-9/f = fan, t = tach debug, l/d = logs, h = watchdog test");
   Serial.printf("Heater capped at %u %% for testing\n", HEATER_MAX_PCT);
   Serial.println("Scale keys: z = zero (EMPTY rack), c = calibrate (known mass on), w = raw view");
@@ -450,6 +474,7 @@ void loop() {
   // 2. Logic
   handleFaults();
   batch.update();
+  progress.update(batch, scale);   // may move the batch on to the next phase
   handleModeTimeout();   // MANUAL -> AUTO if forgotten during a batch
 
   // 3. Outputs

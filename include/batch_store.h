@@ -4,7 +4,7 @@
 // flash that survives power-off and re-uploads of the code.
 //
 // When it saves:
-//   - straight away when the phase or profile changes
+//   - straight away when the phase, profile or start weight changes
 //   - every SAVE_PERIOD_MS while drying, to keep the phase time up to date
 //     (so a power cut loses at most that much time - a minute out of days)
 //   - never if nothing changed (flash wears out with too many writes)
@@ -24,6 +24,6 @@ private:
   void save(const Batch::Snapshot& s);
 
   Preferences     prefs_;
-  Batch::Snapshot lastSaved_{ Batch::Phase::Ready, Profile::Medium, 0, 0 };
+  Batch::Snapshot lastSaved_{ Batch::Phase::Ready, Profile::Medium, 0, 0, NAN };
   uint32_t        lastSaveMs_ = 0;
 };

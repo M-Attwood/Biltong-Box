@@ -8,8 +8,9 @@
 //   Any drying phase ──pause──► PAUSED ──resume──► back to that phase
 //   Any phase        ──fault──► FAULT  ──clear───► back to that phase
 //
-// Lesson 1: drying phases advance on short demo timers (seconds).
-// Lesson 7 replaces the timers with the real rules (weight loss, time, humidity).
+// The batch only keeps the clocks and the phase. It doesn't decide WHEN a
+// phase is finished: Progress (progress.h) does that, from weight loss or
+// time, and calls advance().
 
 #pragma once
 #include <Arduino.h>
@@ -20,7 +21,7 @@ public:
   enum class Phase : uint8_t { Ready, Drying1, Drying2, Finishing, Done, Paused, Fault };
 
   void begin();
-  void update();   // call every loop(): moves the timed phases along
+  void update();   // call every loop(): runs the batch and phase clocks
 
   // Commands. Each one checks it's allowed in the current phase,
   // and is silently ignored if not (e.g. start() while already drying).
@@ -31,6 +32,10 @@ public:
   void resume();              // PAUSED -> the phase it was in
   void fault(uint8_t code);   // anything -> FAULT
   void clearFault();          // FAULT -> the phase it was in
+  void advance();             // drying phase -> the next one (Finishing -> DONE). Progress calls it
+
+  void setStartWeight(float grams) { startWeightG_ = grams; }   // saved with the batch
+  void setSpeed(uint16_t times)    { speed_ = times; }          // bench speed-up, 1 = real time
 
   // Read-only views for the rest of the program (LEDs, later the dashboard).
   Phase    phase() const        { return phase_; }
@@ -39,6 +44,8 @@ public:
   uint8_t  faultCode() const    { return faultCode_; }
   uint32_t phaseMs() const      { return phaseMs_; }
   uint32_t batchMs() const      { return batchMs_; }
+  float    startWeightG() const { return startWeightG_; }   // NAN until Progress has taken it
+  uint16_t speed() const        { return speed_; }
 
   static const char* phaseName(Phase p);
   static bool isDrying(Phase p);
@@ -47,10 +54,11 @@ public:
   // The minimum needed to carry on after a power cut. PAUSED and FAULT are never
   // saved: they're worked out again from the switches and sensors after boot.
   struct Snapshot {
-    Phase    phase;     // READY, a drying phase, or DONE
+    Phase    phase;          // READY, a drying phase, or DONE
     Profile  profile;
-    uint32_t phaseMs;   // time already spent in that phase
-    uint32_t batchMs;   // time since START (pauses included, power-off time not)
+    uint32_t phaseMs;        // time already spent in that phase
+    uint32_t batchMs;        // time since START (pauses included, power-off time not)
+    float    startWeightG;   // the meat's weight at the start (NAN = not taken)
   };
   Snapshot snapshot() const;
   void     restore(const Snapshot& s);   // call once, after begin(), with what was saved
@@ -66,4 +74,6 @@ private:
   uint32_t phaseMs_    = 0;   // time spent in the current drying phase (frozen while paused)
   uint32_t batchMs_    = 0;   // the batch clock: time since START, keeps running while paused
   uint32_t lastUpdate_ = 0;
+  float    startWeightG_ = NAN;
+  uint16_t speed_        = 1;
 };
