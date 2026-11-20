@@ -1,7 +1,11 @@
 // test_run.h - scripted test programs that collect data for tuning the
 // controller from your real box (run them in step 11: empty tub, door shut).
 //
-//   HEAT test (12.5 h, open loop: fixed heater and fan steps)
+//   HEAT test (about 12 min at the 60 % cap: does the heater work at every level?)
+//     base 2 min -> 20 %, 30 %, 40 % ... up to the cap, 1 min each -> cool 5 min
+//     The PC script shows how fast the box warms at each step.
+//
+//   TUNE test (12.5 h, open loop: fixed heater and fan steps)
 //     base 1 h -> heat 3 h -> fan 50 % 2 h -> fan back 1.5 h -> half heat 2 h -> cool 3 h
 //     The PC script fits a heat model to it and picks new PI gains.
 //
@@ -13,8 +17,8 @@
 //     Proves the whole chain (menu, log, fetch, analysis) works. Too short to tune from.
 //
 // Starting one, with no laptop needed:
-//   5 quick presses in READY -> TEST menu on the OLED (main.cpp).
-//   With the laptop: 'i' = heat test, 'v' = check test, 'q' = quick test.
+//   5 quick presses in READY -> TESTS menu on the OLED (main.cpp).
+//   With the laptop: 'u' = heat, 'i' = tune, 'v' = check, 'q' = quick.
 //
 // Power cuts: the test saves its place to flash every minute and at each step,
 // and carries on after a reboot (e.g. swapping USB for the buck converter).
@@ -24,7 +28,8 @@
 // "Base" = the box temperature with the heater off (the room, plus a little
 // from the electronics): the average of the base step's last 10 min.
 // "Reach" = how far the heater can lift the box: BOX_LIFT_AT_100PCT_C x the cap.
-// Heater levels are fractions of HEATER_MAX_PCT, so the script suits any cap.
+// Heater levels are fractions of HEATER_MAX_PCT (or exact %s for the heat test,
+// never above the cap), so the scripts suit any cap.
 
 #pragma once
 #include <Arduino.h>
@@ -50,7 +55,7 @@ struct TestStep;   // "there is a struct called TestStep" - its insides are in t
 
 class TestRun {
 public:
-  enum class Program : uint8_t { Heat, Check, Quick };
+  enum class Program : uint8_t { Tune, Check, Quick, Heat };
   enum class State   : uint8_t { Idle, Running, Finished };   // Finished = done, not yet acknowledged
 
   void begin();                         // after batchLog.begin(). Resumes a test cut off by a reboot

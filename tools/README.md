@@ -12,7 +12,7 @@ They use two Pythons on your PC:
 
 ## The full loop
 
-1. **On the box:** 5 quick presses in READY, pick **heat**, long press. Leave it 12.5 h (tub empty, door shut, steady room).
+1. **On the box:** 5 quick presses in READY, pick **tune**, long press. Leave it 12.5 h (tub empty, door shut, steady room).
 2. When the screen says **TEST DONE**: unplug the XT30, plug in USB, close the Serial Monitor, then:
    ```powershell
    & "$env:USERPROFILE\.platformio\penv\Scripts\python.exe" tools\fetch_log.py
@@ -27,6 +27,13 @@ They use two Pythons on your PC:
 4. Paste the lines, build, upload. Then run the **check** test the same way (about 5.75 h) and analyse it:
    it says GOOD, TOO SLOW or TOO TWITCHY.
 
+## The heat test (about 12 minutes): is the heater working?
+
+Menu → `heat`, or `u` in the Serial Monitor. Heater off 2 min, then 20 %, 30 %, 40 % … up to the
+heater cap, 1 minute each, then off 5 min (the step sizes are in `config.h`, `HEAT_RAMP_…`).
+The analysis lists each step: what was asked, what the heater **really** ran (it's less if an
+interlock blocked it), and how fast the air warmed. Every heated step should warm.
+
 ## The 30-minute quick test
 
 Same menu (5 quick presses → `quick`), or `q` in the Serial Monitor. The steps:
@@ -38,6 +45,7 @@ It proves the chain works; it's too short to tune from.
 
 ```powershell
 python tools\make_fake_test.py --out ..\test_logs\fake
+python tools\analyse_test.py ..\test_logs\fake\fake_tune.csv
 python tools\analyse_test.py ..\test_logs\fake\fake_heat.csv
 python tools\analyse_test.py ..\test_logs\fake\fake_check.csv
 ```

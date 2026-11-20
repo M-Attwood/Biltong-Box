@@ -4,7 +4,7 @@ Why: to prove analyse_test.py finds the right answer BEFORE trusting it with
 real data. The fake box below has known numbers; the analysis should get them
 back. You can also use it to try the whole PC side today, with no board.
 
-    python make_fake_test.py                 -> fake_heat.csv, fake_check.csv, fake_quick.csv
+    python make_fake_test.py                 -> fake_tune.csv, fake_check.csv, fake_quick.csv, fake_heat.csv
     python make_fake_test.py --cap 30        -> as if the heater cap were 30 %
 
 The fake includes the awkward bits real data will have: a room that drifts,
@@ -29,13 +29,21 @@ P_MAX = 55.0                         # W at 100 % (supply sag: a bit under 60)
 TRUE = BoxModel(b=P_MAX / 100.0 / C_AIR, g0=UA_WALLS / C_AIR, gf=UA_PER_FAN_PCT / C_AIR,
                 h=H_COUPLE / C_AIR, c=H_COUPLE / C_MASS)
 
-# The same scripts as src/test_run.cpp: (name, minutes, closed, level, fan %)
-HEAT_TEST = [("base", 60, False, 0.0, 20), ("heat", 180, False, 1.0, 20), ("fan", 120, False, 1.0, 50),
-             ("fanbk", 90, False, 1.0, 20), ("half", 120, False, 0.5, 20), ("cool", 180, False, 0.0, 20)]
-CHECK_TEST = [("base", 45, False, 0.0, 20), ("aim", 120, True, 0.6, 20), ("fan", 90, True, 0.6, 45),
-              ("down", 90, True, 0.3, 20)]
-QUICK_TEST = [("base", 5, False, 0.0, 20), ("heat", 10, False, 1.0, 20), ("aim", 10, True, 0.5, 20),
-              ("cool", 5, False, 0.0, 20)]
+# The same scripts as src/test_run.cpp: (name, minutes, kind, level, fan %).
+# kind: "share" = heat at level x the cap, "pct" = heat at exactly level %, "aim" = the PI holds base + level x reach
+TUNE_TEST = [("base", 60, "share", 0.0, 20), ("heat", 180, "share", 1.0, 20), ("fan", 120, "share", 1.0, 50),
+             ("fanbk", 90, "share", 1.0, 20), ("half", 120, "share", 0.5, 20), ("cool", 180, "share", 0.0, 20)]
+CHECK_TEST = [("base", 45, "share", 0.0, 20), ("aim", 120, "aim", 0.6, 20), ("fan", 90, "aim", 0.6, 45),
+              ("down", 90, "aim", 0.3, 20)]
+QUICK_TEST = [("base", 5, "share", 0.0, 20), ("heat", 10, "share", 1.0, 20), ("aim", 10, "aim", 0.5, 20),
+              ("cool", 5, "share", 0.0, 20)]
+
+
+def heat_ramp(cap, start=20, step=10, step_min=1, base_min=2, cool_min=5):
+    """The HEAT test: off, then 20 %, 30 % ... up to the cap, then off (like buildRamp() in test_run.cpp)."""
+    steps = [("base", base_min, "share", 0.0, 20)]
+    steps += [(f"{p}%", step_min, "pct", float(p), 20) for p in range(start, cap + 1, step)]
+    return steps + [("cool", cool_min, "share", 0.0, 20)]
 
 rng = np.random.default_rng(7)
 
@@ -68,15 +76,16 @@ def make(program, script, cap, kp, ti_s, lift_at_100, power_cut_h=None, usb_peek
     base_c, base_samples = float("nan"), []
     cut_done = peek_done = back_on_12v = False
 
-    for i, (name, minutes, closed, level, fan) in enumerate(script):
+    for i, (name, minutes, kind, level, fan) in enumerate(script):
         note = "start base" if i == 0 else name
+        closed = kind == "aim"
         if closed:
             aim = base_c + level * reach
-            if not script[i - 1][2]:
+            if script[i - 1][2] != "aim":
                 pi.start_from(heat_cmd)
         else:
             aim = float("nan")
-            heat_cmd = int(math.floor(level * cap + 0.5))
+            heat_cmd = min(int(level), cap) if kind == "pct" else int(math.floor(level * cap + 0.5))
         for k in range(int(minutes * 60 / DT)):
             # A power cut: no heat, no fan, the box's clock stops, then "resumed".
             if power_cut_h and not cut_done and t_log >= power_cut_h * 3600:
@@ -125,14 +134,16 @@ def main():
     ap.add_argument("--cap", type=int, default=100, help="heater cap %% the fake box runs with (default 100)")
     ap.add_argument("--kp", type=float, default=20.0, help="PI gain used in the fake check test")
     ap.add_argument("--ti", type=float, default=900.0, help="PI integral time (s) used in the fake check test")
-    ap.add_argument("--out", default=".", help="folder for the two CSV files")
+    ap.add_argument("--out", default=".", help="folder for the CSV files")
     a = ap.parse_args()
 
     os.makedirs(a.out, exist_ok=True)
-    heat = make("heat", HEAT_TEST, a.cap, a.kp, a.ti, 4.5, power_cut_h=5.2, usb_peek_h=9.0)
+    tune = make("tune", TUNE_TEST, a.cap, a.kp, a.ti, 4.5, power_cut_h=5.2, usb_peek_h=9.0)
     check = make("check", CHECK_TEST, a.cap, a.kp, a.ti, 4.5)
     quick = make("quick", QUICK_TEST, a.cap, a.kp, a.ti, 4.5)
-    for name, lines in (("fake_heat.csv", heat), ("fake_check.csv", check), ("fake_quick.csv", quick)):
+    heat = make("heat", heat_ramp(a.cap), a.cap, a.kp, a.ti, 4.5)
+    for name, lines in (("fake_tune.csv", tune), ("fake_check.csv", check), ("fake_quick.csv", quick),
+                        ("fake_heat.csv", heat)):
         path = os.path.join(a.out, name)
         with open(path, "w", newline="\n") as f:
             f.write("\n".join(lines) + "\n")

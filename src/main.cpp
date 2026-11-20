@@ -55,7 +55,8 @@
 //   a   = AUTO (the fan and heater keys below switch to MANUAL)
 //   p   = control debug: print every heater PI step (10 s) and fan humidity step (2 min)
 //   s   = bench speed-up: the batch clock runs x360 (1 h = 10 s). Off at every boot
-//   i   = heat test (start / stop)   v = check test   q = quick test (30 min)   g = send the last test log
+//   u   = heat test (heater 20 % up to the cap, 1 min a step)   q = quick test (30 min)
+//   i   = tune test (12.5 h)   v = check test   (each: start, or stop it)   g = send the last test log
 //   R R = RESET (capital R, twice within 3 s): forget the saved batch and test, back to READY
 //   0-9 = fan speed 0-90 %      f = fan 100 %      t = tach debug (raw vs clean rpm)
 //   +   = heater up 10 %        -  = heater down 10 %   x = heater OFF
@@ -128,8 +129,12 @@ uint32_t    lastManualKeyMs = 0;                   // for the 1 h time-out back 
 
 // The test menu: 5 quick presses in READY - no laptop needed.
 bool    testMenu   = false;
-uint8_t menuChoice = 0;                  // 0 = heat test, 1 = check test, 2 = quick test, 3 = back
-constexpr uint8_t MENU_ITEMS = 4;
+// The menu, top to bottom (display.cpp draws the same list).
+constexpr TestRun::Program MENU_PROGRAMS[] = {
+  TestRun::Program::Heat, TestRun::Program::Quick, TestRun::Program::Tune, TestRun::Program::Check,
+};
+constexpr uint8_t MENU_ITEMS = 5;        // the 4 programs + "back"
+uint8_t menuChoice = 0;
 
 // Every active warning: the climate ones (bits 0-4) and NO_WEIGHT (bit 5).
 // "|" (OR) merges the two bytes bit by bit.
@@ -253,10 +258,8 @@ void handleButton() {
       menuChoice = (menuChoice + 1) % MENU_ITEMS;
     } else {
       testMenu = false;
-      if      (menuChoice == 0) startTest(TestRun::Program::Heat);
-      else if (menuChoice == 1) startTest(TestRun::Program::Check);
-      else if (menuChoice == 2) startTest(TestRun::Program::Quick);
-      else                      Serial.println("TEST menu: back");
+      if (menuChoice < MENU_ITEMS - 1) startTest(MENU_PROGRAMS[menuChoice]);
+      else                             Serial.println("TEST menu: back");
     }
     display.showMain();
     return;
@@ -335,14 +338,16 @@ void handleSerialKeys() {
         control.setDebug(!control.debug());
         Serial.printf("Control debug %s\n", control.debug() ? "ON (every PI step, 10 s, and fan step, 2 min, while drying)" : "OFF");
         break;
-      case 'i':   // heat test: start, or stop it if it's running
+      case 'u':   // heat (step-up) test: start, or stop it if it's running
+      case 'i':   // tune test: the same
       case 'v':   // check test: the same
       case 'q':   // quick test: the same
         if (controlMode == ControlMode::Test) {
           stopTest("key pressed");
           Serial.println("Mode: AUTO");
         } else {
-          startTest(key == 'i' ? TestRun::Program::Heat
+          startTest(key == 'u' ? TestRun::Program::Heat
+                  : key == 'i' ? TestRun::Program::Tune
                   : key == 'v' ? TestRun::Program::Check
                                : TestRun::Program::Quick);
         }
@@ -668,7 +673,7 @@ void setup() {
   Serial.println("Keys: +/- = heater, x = heater off, 0-9/f = fan, t = tach debug, l/d = logs, h = watchdog test");
   Serial.printf("Heater capped at %u %% for testing\n", HEATER_MAX_PCT);
   Serial.println("Scale keys: z = zero (EMPTY rack), c = calibrate (known mass on), w = raw view");
-  Serial.println("Tests: i = heat, v = check, q = quick (30 min), g = send the last test log (or 5 quick presses in READY)");
+  Serial.println("Tests: u = heat step-up, q = quick, i = tune, v = check, g = send the last test log (or 5 quick presses in READY)");
   Serial.println("Reset: R twice = forget the saved batch and test, back to READY");
 
   // I2C bus at 100 kHz (standard speed: reliable over the ~40 cm sensor lead).

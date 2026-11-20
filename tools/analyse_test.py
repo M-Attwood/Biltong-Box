@@ -1,9 +1,11 @@
 """Analyse a biltong tuning-test log (from fetch_log.py, or make_fake_test.py).
 
-    python analyse_test.py test_0003.csv            heat or check test (it reads which)
+    python analyse_test.py test_0003.csv            any test (it reads which from the file)
     python analyse_test.py test_0003.csv --cap 100  tune for a different heater cap
 
-HEAT test:
+HEAT test (heater 20 % up to the cap, 1 min a step):
+  Did each step really run at its %, and how fast did the box warm at each one?
+TUNE test:
   1. Room: the heater-off base and cool-down steps bracket it (straight line).
   2. Fit:  the two-part heat model (biltong_model.BoxModel) to every 10-s row.
   3. Tune: simulate the firmware's own PI loop on the fitted model for many
@@ -210,7 +212,7 @@ def tune(model, cap, base_c):
     return pick, results, (aim, fan, marks, band)
 
 
-def analyse_heat(meta, d, args, out_base):
+def analyse_tune(meta, d, args, out_base):
     cap_file = int(float(meta.get("heater_cap", 100)))
     cap = args.cap or cap_file
     kp_now, ti_now = float(meta.get("kp", 20)), float(meta.get("ti_s", 900))
@@ -226,7 +228,7 @@ def analyse_heat(meta, d, args, out_base):
         room_b, t_b = room_a, t_a + 1
         say("NOTE: the test didn't finish its cool-down: room assumed constant.")
 
-    say(f"HEAT test, heater cap {cap_file} % in the test. Rows: {len(d['t_s'])}, "
+    say(f"TUNE test, heater cap {cap_file} % in the test. Rows: {len(d['t_s'])}, "
         f"reboots: {d['seg'].max()}, rows without a turning fan: {int(np.sum(d['rpm'] < MIN_RPM))}")
     if cap_file < 100:
         say(f"NOTE: the heater was capped at {cap_file} %, so it only lifted the box about "
@@ -330,7 +332,7 @@ def plot_heat(d, room, sim, valid, now, pick, aim, out_base):
     ax[2].axhline(0, color="#888780", lw=0.5)
     ax[2].set_ylabel("model - measured C")
     ax[2].set_xlabel("hours")
-    fig.suptitle("Heat test: measured vs fitted model")
+    fig.suptitle("Tune test: measured vs fitted model")
     fig.tight_layout()
     fig.savefig(out_base + "_fit.png", dpi=110)
     plt.close(fig)
@@ -428,6 +430,85 @@ def analyse_check(meta, d, args, out_base):
     print(f"\nSaved {out_base}_summary.txt" + ("" if args.no_plots else f", {out_base}_check.png"))
 
 
+# ---------- HEAT test (step-up) ----------
+
+def analyse_ramp(meta, d, args, out_base):
+    """Heater off, then 20 %, 30 % ... up to the cap, 1 min each, then off.
+    For each step: did the heater really run at that %, and did the air warm?
+    (Every heated step should warm. The first warms fastest - it jumps 0 -> 20 %,
+    twice the later +10 % steps - so faster-every-step isn't expected.)"""
+    cap = int(float(meta.get("heater_cap", 100)))
+    lines = []
+    say = lambda s="": (print(s), lines.append(s))
+    t, temp, valid = d["t_s"], d["temp_c"], d["valid"]
+    steps = sorted(set(int(s) for s in d["step"]))
+
+    say(f"HEAT test, heater cap {cap} %. {len(t)} rows over {t[-1] / 60:.0f} min; "
+        f"reboots {d['seg'].max()}; rows without a turning fan {int(np.sum(d['rpm'] < MIN_RPM))}")
+    base, _ = mean_last(d, 1, 60, valid)
+    say(f"Start (heater off): {base:.2f} C")
+    say()
+    say("  step     asked  really ran   air at the end   warming rate")
+
+    ok = True
+    rates = []
+    for s in steps[1:]:
+        idx = step_rows(d, s)
+        idx = idx[valid[idx]]
+        if len(idx) < 3:
+            continue
+        name = d["note"][step_rows(d, s)[0]] or f"step {s}"
+        asked = float(np.median(d["heater_cmd"][idx]))
+        ran = float(np.mean(d["heater_pct"][idx]))
+        end = float(np.mean(temp[idx[-2:]]))
+        # Warming rate: the straight-line slope through the step's readings, in C per minute.
+        rate = float(np.polyfit(t[idx] / 60.0, temp[idx], 1)[0])
+        flag = ""
+        if asked > 0 and ran < 0.9 * asked:
+            ok = False
+            flag = "   <- heater blocked part of the time (an interlock?)"
+        say(f"  {name:<7} {asked:5.0f} %  {ran:7.0f} %     {end:7.2f} C      {rate:+.3f} C/min{flag}")
+        if asked > 0:
+            rates.append((asked, rate))
+
+    say()
+    if rates:
+        say(f"Hottest point vs the start: +{float(np.nanmax(temp[valid])) - base:.2f} C")
+        # Every heated step should warm (0.02 C/min is about the noise over one minute).
+        cold = [a for a, r in rates if r < 0.02]
+        if len(cold) == len(rates):
+            ok = False
+            say("  -> it didn't warm at any step: heater wired? pads connected? (pad test: about 2.4 ohm)")
+        elif cold:
+            ok = False
+            say(f"  -> no warming at {', '.join(f'{a:.0f} %' for a in cold)}: a loose connection, or an interlock?")
+    say()
+    say("VERDICT: " + ("WORKS - the heater ran at every step and the box warmed." if ok
+                       else "SOMETHING'S OFF - see the notes above."))
+
+    if not args.no_plots:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        mins = t / 60.0
+        fig, ax = plt.subplots(2, 1, figsize=(10, 6), sharex=True)
+        ax[0].plot(mins, np.where(valid, temp, np.nan), ".-", ms=3, lw=0.8, color="#2a78d6")
+        ax[0].axhline(base, color="#888780", lw=0.5)
+        ax[0].set_ylabel("air C")
+        ax[1].step(mins, d["heater_cmd"], where="post", color="#888780", lw=1, label="asked")
+        ax[1].step(mins, d["heater_pct"], where="post", color="#d85a30", label="really ran")
+        ax[1].set_ylabel("heater %")
+        ax[1].set_xlabel("minutes")
+        ax[1].legend(loc="upper left")
+        fig.suptitle("Heat test: heater stepped up")
+        fig.tight_layout()
+        fig.savefig(out_base + "_heat.png", dpi=110)
+        plt.close(fig)
+    with open(out_base + "_summary.txt", "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    print(f"\nSaved {out_base}_summary.txt" + ("" if args.no_plots else f", {out_base}_heat.png"))
+
+
 # ---------- QUICK test ----------
 
 def analyse_quick(meta, d, args, out_base):
@@ -496,7 +577,7 @@ def analyse_quick(meta, d, args, out_base):
 
     say()
     say("VERDICT: " + ("WORKS - the menu, heater, PI, log and fetch all did their job. Ready for the "
-                       "overnight heat test." if ok else "SOMETHING'S OFF - see the notes above."))
+                       "overnight tune test." if ok else "SOMETHING'S OFF - see the notes above."))
 
     if not args.no_plots:
         import matplotlib
@@ -533,9 +614,11 @@ def main():
 
     meta, d = read_log(args.csv)
     out_base = os.path.splitext(args.csv)[0]
-    program = meta.get("program", "heat")
-    if program == "heat":
-        analyse_heat(meta, d, args, out_base)
+    program = meta.get("program", "tune")
+    if program == "tune":
+        analyse_tune(meta, d, args, out_base)
+    elif program == "heat":
+        analyse_ramp(meta, d, args, out_base)
     elif program == "quick":
         analyse_quick(meta, d, args, out_base)
     else:

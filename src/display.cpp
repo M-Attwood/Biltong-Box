@@ -256,12 +256,12 @@ void Display::drawHeatFan(const DisplayData& d) {
 
 // The test menu (5 quick presses in READY). ">" marks the current choice.
 void Display::drawMenu(const DisplayData& d) {
-  static const char* const ITEMS[4] = { "heat", "check", "quick", "back" };
+  static const char* const ITEMS[5] = { "heat", "quick", "tune", "check", "back" };   // same order as main.cpp
   char buf[12];
 
   text("TESTS");
   rule();
-  for (uint8_t i = 0; i < 4; i++) {
+  for (uint8_t i = 0; i < 5; i++) {
     snprintf(buf, sizeof(buf), "%c%s", i == d.menuChoice ? '>' : ' ', ITEMS[i]);
     text(buf);
   }

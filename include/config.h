@@ -122,6 +122,13 @@ constexpr uint8_t  MENU_TAPS        = 5;
 constexpr uint32_t MENU_TAP_GAP_MS  = 600;     // each press within this long of the one before
 constexpr uint32_t MENU_TIMEOUT_MS  = 30000;   // the menu closes itself after 30 s untouched
 
+// The HEAT test (test_run.h): heater off, then a staircase up to the cap, then off.
+constexpr uint8_t  HEAT_RAMP_START_PCT = 20;   // first step
+constexpr uint8_t  HEAT_RAMP_STEP_PCT  = 10;   // added each step, up to HEATER_MAX_PCT
+constexpr uint16_t HEAT_RAMP_STEP_MIN  = 1;    // minutes per step
+constexpr uint16_t HEAT_RAMP_BASE_MIN  = 2;    // heater off first (the starting reference)
+constexpr uint16_t HEAT_RAMP_COOL_MIN  = 5;    // heater off after (watch it cool)
+
 // Test programs (test_run.h): data for tuning the controller from your real box.
 constexpr uint8_t  TEST_ROW_SAMPLES     = 10;     // a log row (and, closed loop, a PI step) per 10 samples = 10 s
 constexpr uint8_t  TEST_LOG_KEEP        = 5;      // keep the newest 5 test logs
