@@ -147,8 +147,11 @@ void Display::update(const DisplayData& d) {
   y_ = 0;
   switch (screen_) {
     case Screen::Main:
-      if (d.dryingPhase == Phase::Ready) drawReady(d);
-      else                               drawMain(d);
+      if      (d.menuActive)                                drawMenu(d);
+      else if (d.testState == TestRun::State::Running)      drawTest(d);
+      else if (d.testState == TestRun::State::Finished)     drawTestDone(d);
+      else if (d.dryingPhase == Phase::Ready)               drawReady(d);
+      else                                                  drawMain(d);
       break;
     case Screen::HeatFan: drawHeatFan(d); break;
     case Screen::Weight:  drawWeight(d);  break;
@@ -248,7 +251,68 @@ void Display::drawHeatFan(const DisplayData& d) {
   text(buf);
   rule();
 
-  badge(d.autoMode ? "AUTO" : "MAN");
+  badge(d.mode);   // AUTO / MANUAL / TEST
+}
+
+// The test menu (button held at power-up). ">" marks the current choice.
+void Display::drawMenu(const DisplayData& d) {
+  static const char* const ITEMS[3] = { "heat", "check", "back" };
+  char buf[12];
+
+  text("TESTS");
+  rule();
+  for (uint8_t i = 0; i < 3; i++) {
+    snprintf(buf, sizeof(buf), "%c%s", i == d.menuChoice ? '>' : ' ', ITEMS[i]);
+    text(buf);
+  }
+  rule();
+  text("short:");
+  text("next");
+  text("long:");
+  text("go");
+}
+
+// A tuning test is running: which one, which step, time left, then the readings.
+void Display::drawTest(const DisplayData& d) {
+  char buf[12];
+
+  text("TEST");
+  rule();
+  text(d.testProgram);
+  snprintf(buf, sizeof(buf), "%u/%u", d.testStep, d.testSteps);
+  text(buf);
+  text(d.testStepName);
+  snprintf(buf, sizeof(buf), "%um", d.testMinLeft);   // minutes left in this step
+  text(buf);
+  rule();
+
+  if (d.climateOk) snprintf(buf, sizeof(buf), "%.1f", d.tempC);
+  else             snprintf(buf, sizeof(buf), "--.-");
+  big(buf);
+  if (!isnan(d.testAimC)) { snprintf(buf, sizeof(buf), ">%.1f", d.testAimC); text(buf); }
+  else                    gap(8);
+  rule();
+
+  snprintf(buf, sizeof(buf), "H %u%%", d.heaterPct);
+  text(buf);
+  snprintf(buf, sizeof(buf), "F %u%%", d.fanPct);
+  text(buf);
+}
+
+// A test has finished: tell whoever walks past what to do next.
+void Display::drawTestDone(const DisplayData& d) {
+  text("TEST");
+  text(d.testProgram);
+  rule();
+  big("DONE");
+  rule();
+  text("plug");
+  text("in USB");
+  text("then");
+  text("'g'");
+  rule();
+  text("press:");
+  text("clear");
 }
 
 void Display::drawWeight(const DisplayData& d) {

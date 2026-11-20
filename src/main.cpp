@@ -18,6 +18,11 @@
 // Screen (0.91" OLED, upright): 4 screens - Main, Heat + fan, Weight, Alerts.
 // Jumps to Alerts on a fault or a new warning; back to Main 30 s after a press.
 //
+// Tuning tests (test_run.h), no laptop needed: hold the button while powering
+// up -> TEST menu (short = next, long = go). A test survives power cuts and a
+// USB <-> buck swap; a long press stops it. When it's finished the screen says
+// so until a button press. Then plug in USB and fetch the log ('g').
+//
 // While drying, AUTO runs a PI loop on temperature (heater) and steps the fan to
 // keep humidity in the phase's band. If a target is out of reach it warns
 // (!TEMP_LOW etc. on the status line, and in the log) instead of pushing harder.
@@ -50,6 +55,7 @@
 //   a   = AUTO (the fan and heater keys below switch to MANUAL)
 //   p   = control debug: print every heater PI step (10 s) and fan humidity step (2 min)
 //   s   = bench speed-up: the batch clock runs x360 (1 h = 10 s). Off at every boot
+//   i   = heat test (start / stop)   v = check test (start / stop)   g = send the last test log
 //   0-9 = fan speed 0-90 %      f = fan 100 %      t = tach debug (raw vs clean rpm)
 //   +   = heater up 10 %        -  = heater down 10 %   x = heater OFF
 //   z   = scale zero (EMPTY rack)   c = calibrate (known mass on)   w = scale raw view
@@ -76,6 +82,7 @@
 #include "progress.h"
 #include "recipe.h"
 #include "display.h"
+#include "test_run.h"
 
 using Mode  = StatusLeds::Mode;
 using Phase = Batch::Phase;
@@ -110,23 +117,60 @@ bool  scaleDebug = false;  // 'w' key: also show the scale's raw averaged readin
 Progress progress;         // weight loss -> when each phase is finished
 Display  display;          // the 0.91" OLED
 
-// Who drives the heater and fan: the brain (AUTO) or the Serial keys (MANUAL).
+// Who drives the heater and fan: the brain (AUTO), the Serial keys (MANUAL),
+// or a scripted tuning test (TEST - see test_run.h).
 ClimateControl control;
-enum class ControlMode : uint8_t { Auto, Manual };
-ControlMode controlMode     = ControlMode::Auto;   // always AUTO after a boot / power cut
+TestRun        testRun;
+enum class ControlMode : uint8_t { Auto, Manual, Test };
+ControlMode controlMode     = ControlMode::Auto;   // AUTO after a boot / power cut (TEST if a test resumes)
+uint32_t    lastManualKeyMs = 0;                   // for the 1 h time-out back to AUTO
+
+// The test menu: hold the button while powering up - no laptop needed.
+bool    testMenu   = false;
+uint8_t menuChoice = 0;                  // 0 = heat test, 1 = check test, 2 = back
+constexpr uint8_t MENU_ITEMS = 3;
 
 // Every active warning: the climate ones (bits 0-4) and NO_WEIGHT (bit 5).
 // "|" (OR) merges the two bytes bit by bit.
 uint8_t allWarnings() { return control.warnings() | progress.warnings(); }
-uint32_t    lastManualKeyMs = 0;                   // for the 1 h time-out back to AUTO
 
-// ---------- Auto / manual ----------
+const char* modeName() {
+  switch (controlMode) {
+    case ControlMode::Auto:   return "AUTO";
+    case ControlMode::Manual: return "MANUAL";
+    case ControlMode::Test:   return "TEST";
+  }
+  return "?";
+}
+
+// ---------- Auto / manual / test ----------
+
+// Start a test: only from READY (no batch running) and with no test running.
+void startTest(TestRun::Program p) {
+  if (batch.phase() != Phase::Ready) {
+    Serial.println("TEST: only from READY - stop the batch first");
+    return;
+  }
+  if (testRun.running()) return;
+  if (!testRun.start(p)) return;
+  controlMode = ControlMode::Test;
+  display.showMain();
+  Serial.println("Mode: TEST. Stop it: the same key again, any fan/heater key, 'a', or a long press");
+}
+
+// Abandon a running test. The caller says which mode comes next.
+void stopTest(const char* why) {
+  if (controlMode != ControlMode::Test) return;
+  testRun.stop(why);
+  controlMode = ControlMode::Auto;
+}
 
 // A fan or heater key was pressed. The first one switches to MANUAL; the outputs
 // stay exactly as they are (the key then changes the one it's for).
 void enterManual() {
   lastManualKeyMs = millis();   // every manual key restarts the 1 h time-out
   if (controlMode == ControlMode::Manual) return;
+  stopTest("manual key");
   controlMode = ControlMode::Manual;
   Serial.println("Mode: MANUAL - your keys drive the fan and heater ('a' = back to AUTO)");
 }
@@ -135,6 +179,7 @@ void enterManual() {
 // brain in step with your settings, so it carries on from exactly there.
 void enterAuto(const char* why) {
   if (controlMode == ControlMode::Auto) return;
+  stopTest(why);
   controlMode = ControlMode::Auto;
   Serial.printf("Mode: AUTO (%s)\n", why);
 }
@@ -153,8 +198,42 @@ void handleModeTimeout() {
 void handleButton() {
   const Button::Event ev = button.update();
   if (ev == Button::Event::None) return;
+  const bool shortPress = (ev == Button::Event::ShortPress);
 
-  // Short = look, long = act.
+  // 1. The test menu (opened by holding the button at power-up):
+  //    short = next choice, long = do it.
+  if (testMenu) {
+    if (shortPress) {
+      menuChoice = (menuChoice + 1) % MENU_ITEMS;
+    } else {
+      testMenu = false;
+      if      (menuChoice == 0) startTest(TestRun::Program::Heat);
+      else if (menuChoice == 1) startTest(TestRun::Program::Check);
+      else                      Serial.println("TEST menu: back");
+    }
+    display.showMain();
+    return;
+  }
+
+  // 2. A finished test is on the screen: any press clears the message (and does nothing else).
+  if (testRun.state() == TestRun::State::Finished) {
+    testRun.acknowledge();
+    display.showMain();
+    return;
+  }
+
+  // 3. A test is running: short = next screen, long = stop it.
+  if (testRun.running()) {
+    if (shortPress) {
+      display.nextScreen();
+    } else {
+      stopTest("long press");
+      Serial.println("Mode: AUTO");
+    }
+    return;
+  }
+
+  // 4. Normal use. Short = look, long = act.
   if (batch.phase() == Phase::Ready) {
     if (ev == Button::Event::ShortPress) batch.selectNextProfile();
     else                                 batch.start();
@@ -199,8 +278,30 @@ void handleSerialKeys() {
         control.setDebug(!control.debug());
         Serial.printf("Control debug %s\n", control.debug() ? "ON (every PI step, 10 s, and fan step, 2 min, while drying)" : "OFF");
         break;
+      case 'i':   // heat test: start, or stop it if it's running
+      case 'v':   // check test: the same
+        if (controlMode == ControlMode::Test) {
+          stopTest("key pressed");
+          Serial.println("Mode: AUTO");
+        } else {
+          startTest(key == 'i' ? TestRun::Program::Heat : TestRun::Program::Check);
+        }
+        break;
+      case 'g':
+        // Printing a 300 KB log takes ~30 s, and loop() is stuck in it all that
+        // time - so only when nothing is running. The heater goes OFF first.
+        if (testRun.running() || Batch::isDrying(batch.displayPhase())) {
+          Serial.println("Test log: not while a test or batch is running");
+        } else {
+          heater.update(false);
+          testRun.dumpLatestLog();
+        }
+        break;
       case 'l': batchLog.listFiles();   break;
-      case 'd': batchLog.dumpCurrent(); break;
+      case 'd':
+        heater.update(false);   // the dump blocks loop() for a while: heater OFF first
+        batchLog.dumpCurrent();
+        break;
       case 'f':
         fan.setPercent(100);
         Serial.println("Fan: set to 100 %");
@@ -269,9 +370,9 @@ void handleClimateSensor() {
   if (climate.update()) {
     // While drying, each reading is followed by what the brain aims for.
     const PhaseTargets* aim = control.targets();
-    Serial.printf("%-6s |   Box: %5.2f C", controlMode == ControlMode::Auto ? "AUTO" : "MANUAL",
-                  climate.temperatureC());
-    if (aim) Serial.printf(" (aim %.1f)", aim->tempC);
+    Serial.printf("%-6s |   Box: %5.2f C", modeName(), climate.temperatureC());
+    if (aim)                                        Serial.printf(" (aim %.1f)", aim->tempC);
+    else if (testRun.running() && !isnan(testRun.aimC())) Serial.printf(" (aim %.2f)", testRun.aimC());
     Serial.printf("   %5.1f %%RH", climate.humidity());
     if (aim) Serial.printf(" (%.0f-%.0f)", aim->rhLow, aim->rhHigh);
     Serial.printf("   |   Fan: %3u %%  %4u rpm   |   Heater: %2u %%",
@@ -292,6 +393,12 @@ void handleClimateSensor() {
       if (Batch::isDrying(batch.phase()) && !progress.byWeight()) Serial.print("   |   by TIME");
       Serial.printf("   |   %.1f h", batch.batchMs() / 3600000.0f);
       if (batch.speed() != 1) Serial.printf(" (x%u)", batch.speed());
+    }
+
+    // A running test: which step, and how long is left in it.
+    if (testRun.running()) {
+      Serial.printf("   |   TEST %s %u/%u '%s', %u min left", testRun.programName(), testRun.stepNumber(),
+                    testRun.stepCount(), testRun.stepName(), testRun.minutesLeft());
     }
 
     // Active warnings, by name. Bit i of the byte = warning i.
@@ -365,6 +472,29 @@ void handleFaults() {
 // they are every loop ("tracking"): otherwise its PI loop would wind up, waiting
 // for heat it isn't in charge of - and 'a' would make the heater jump.
 void handleControl() {
+  // TEST: the test script drives the outputs (the interlocks still apply in handleHeater()).
+  if (controlMode == ControlMode::Test) {
+    TestInputs in;
+    in.climateOk     = climate.ok();
+    in.tempC         = climate.temperatureC();
+    in.rh            = climate.humidity();
+    in.grams         = scale.grams();
+    in.heaterAllowed = heaterBlockReason() == nullptr;
+    in.heaterApplied = heater.appliedPercent();
+    in.fanPct        = fan.percent();
+    in.fanRpm        = fan.rpm();
+    testRun.update(in);
+
+    if (testRun.running()) {
+      if (heater.percent() != testRun.heaterPct()) heater.setPercent(testRun.heaterPct());
+      if (fan.percent()    != testRun.fanPct())    fan.setPercent(testRun.fanPct());
+      return;
+    }
+    // It just finished (or stopped itself): back to AUTO, below.
+    controlMode = ControlMode::Auto;
+    Serial.println("Mode: AUTO");
+  }
+
   if (controlMode == ControlMode::Manual) control.takeOverFrom(heater.percent(), fan.percent());
   control.update(batch, climate, heaterBlockReason() == nullptr);
   if (controlMode != ControlMode::Auto) return;   // MANUAL: the keys own the outputs
@@ -430,8 +560,17 @@ void handleDisplay() {
   d.heaterBlocked = heaterBlockReason() != nullptr && heater.percent() > 0;   // wants heat, isn't allowed
   d.fanPct        = fan.percent();
   d.fanRpm        = fan.rpm();
-  d.autoMode      = controlMode == ControlMode::Auto;
+  d.mode          = modeName();
   d.warnings      = allWarnings();
+  d.menuActive    = testMenu;
+  d.menuChoice    = menuChoice;
+  d.testState     = testRun.state();
+  d.testProgram   = testRun.programName();
+  d.testStep      = testRun.stepNumber();
+  d.testSteps     = testRun.stepCount();
+  d.testStepName  = testRun.stepName();
+  d.testMinLeft   = testRun.minutesLeft();
+  d.testAimC      = testRun.aimC();
   display.update(d);
 }
 
@@ -456,6 +595,7 @@ void setup() {
   Serial.println("Keys: +/- = heater, x = heater off, 0-9/f = fan, t = tach debug, l/d = logs, h = watchdog test");
   Serial.printf("Heater capped at %u %% for testing\n", HEATER_MAX_PCT);
   Serial.println("Scale keys: z = zero (EMPTY rack), c = calibrate (known mass on), w = raw view");
+  Serial.println("Tests: i = heat test, v = check test, g = send the last test log (or hold the button at power-up)");
 
   // I2C bus at 100 kHz (standard speed: reliable over the ~40 cm sensor lead).
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 100000);
@@ -488,6 +628,21 @@ void setup() {
   if (store.load(saved)) batch.restore(saved);
 
   batchLog.begin();   // first ever boot formats the flash area: a few seconds, once
+
+  // A tuning test cut off by a power cut (or a USB <-> buck swap) carries on.
+  testRun.begin();
+  if (testRun.running()) controlMode = ControlMode::Test;
+
+  // Button held down while powering up = the test menu (no laptop needed).
+  if (button.isPressed()) {
+    if (testRun.running())                    Serial.println("TEST menu: a test is already running (long press stops it)");
+    else if (batch.phase() != Phase::Ready)   Serial.println("TEST menu: a batch is running - stop it first");
+    else {
+      testMenu   = true;
+      menuChoice = 0;
+      Serial.println("TEST menu: short press = next choice, long press = go");
+    }
+  }
 
   // Start the watchdog LAST, so the slow start-up above can't trip it.
   Watchdog::begin(WATCHDOG_TIMEOUT_S);

@@ -113,6 +113,13 @@ constexpr uint32_t NO_WEIGHT_OFF_MS        = 2UL * 60UL * 1000UL;   // ...cleare
 // x360 = 1 h of batch time every 10 s. Never saved: every boot is x1.
 constexpr uint16_t BATCH_FAST_SPEED = 360;
 
+// Test programs (test_run.h): data for tuning the controller from your real box.
+constexpr uint8_t  TEST_ROW_SAMPLES     = 10;     // a log row (and, closed loop, a PI step) per 10 samples = 10 s
+constexpr uint8_t  TEST_LOG_KEEP        = 5;      // keep the newest 5 test logs
+constexpr uint8_t  TEST_BASE_AVG_MIN    = 10;     // base temperature = average of the base step's last 10 min
+constexpr float    BOX_LIFT_AT_100PCT_C = 4.5f;   // how far 100 % heat lifts the box above the room. Estimate
+                                                  // from FINAL_BUILD.md: replace with the heat test's result
+
 // Manual mode: during a batch, go back to AUTO this long after the last manual key.
 // (In READY there's no time-out, so bench tests can take as long as they like.)
 constexpr uint32_t MANUAL_TIMEOUT_MS = 60UL * 60UL * 1000UL;   // 1 hour

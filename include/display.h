@@ -8,6 +8,9 @@
 //   3 Weight    start, now, and the "done at" weight; by weight or timed
 //   4 Alerts    the fault in words, then each warning
 //
+// Main is replaced by the TEST menu, a running test's progress, or a
+// finished test's "plug in USB" message when one of those is going on.
+//
 // It jumps to Alerts when a fault or a new warning appears, and goes back to
 // Main 30 s after the last press. It redraws once a second.
 //
@@ -23,6 +26,7 @@
 #include <U8g2lib.h>
 #include "batch.h"
 #include "recipe.h"
+#include "test_run.h"
 
 // Everything the screens show, collected by main.cpp once per loop. Keeping it
 // in one struct means the display never has to reach into the other parts.
@@ -45,8 +49,19 @@ struct DisplayData {
   bool         heaterBlocked;
   uint8_t      fanPct;
   uint16_t     fanRpm;
-  bool         autoMode;
+  const char*  mode;               // "AUTO", "MANUAL" or "TEST"
   uint8_t      warnings;           // WARN_ bit flags
+
+  // The test menu and tuning tests (test_run.h).
+  bool            menuActive;
+  uint8_t         menuChoice;      // 0 heat, 1 check, 2 back
+  TestRun::State  testState;
+  const char*     testProgram;
+  uint8_t         testStep;
+  uint8_t         testSteps;
+  const char*     testStepName;
+  uint16_t        testMinLeft;
+  float           testAimC;        // NAN in open-loop steps
 };
 
 class Display {
@@ -69,6 +84,9 @@ private:
   void drawHeatFan(const DisplayData& d);
   void drawWeight(const DisplayData& d);
   void drawAlerts(const DisplayData& d);
+  void drawMenu(const DisplayData& d);
+  void drawTest(const DisplayData& d);
+  void drawTestDone(const DisplayData& d);
   void drawPageDots();
 
   // Tiny "cursor" helpers: each screen is a list of lines, top to bottom.
