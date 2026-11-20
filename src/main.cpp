@@ -1,4 +1,10 @@
-// Smart Biltong Box - Lesson 4: scale (after 5 fan and 6 heater)
+// Smart Biltong Box - Step 7: automatic control (the "brain")
+//
+// AUTO / MANUAL: the box boots in AUTO - ClimateControl sets the heater and fan
+// from the batch phase (READY = both off). Any fan or heater key switches to
+// MANUAL first, then does what it always did. 'a' = back to AUTO. During a batch,
+// MANUAL goes back to AUTO by itself 1 h after the last manual key. The safety
+// interlocks below apply in BOTH modes.
 //
 // Scale: weight printed with the climate line. First time: EMPTY rack -> 'z'
 // (zero), then a known mass on the rack -> 'c' (calibrate). Both are saved.
@@ -12,7 +18,7 @@
 // Sensor (SHT41 on I2C): a reading every 2 s is printed, with the fan's speed.
 // If the sensor goes missing -> FAULT 1 (red LED flashes once); it recovers by itself.
 //
-// Fan: starts at 40 %. Its RPM is measured every second. If it's asked to spin
+// Fan: off at boot (READY, AUTO). Its RPM is measured every second. If it's asked to spin
 // but doesn't -> FAULT 2 (red LED flashes twice); it recovers when it spins again.
 //
 // Heater: starts at 0 %. '+' / '-' change it in 10 % steps, capped at 30 % for
@@ -30,6 +36,7 @@
 // Keys (type in the Serial Monitor):
 //   l = list the log files      d = dump the current batch's log
 //   h = HANG the loop on purpose, to prove the watchdog reboots the board
+//   a   = AUTO (the fan and heater keys below switch to MANUAL)
 //   0-9 = fan speed 0-90 %      f = fan 100 %      t = tach debug (raw vs clean rpm)
 //   +   = heater up 10 %        -  = heater down 10 %   x = heater OFF
 //   z   = scale zero (EMPTY rack)   c = calibrate (known mass on)   w = scale raw view
@@ -51,6 +58,7 @@
 #include "batch_store.h"
 #include "batch_log.h"
 #include "watchdog.h"
+#include "climate_control.h"
 
 using Mode  = StatusLeds::Mode;
 using Phase = Batch::Phase;
@@ -82,6 +90,40 @@ bool   overTemp = false;   // box air at or above MAX_AIR_C (with hysteresis)
 Scale scale(PIN_HX_SCK, PIN_HX_DOUT);
 bool  scaleDebug = false;  // 'w' key: also show the scale's raw averaged reading
 
+// Who drives the heater and fan: the brain (AUTO) or the Serial keys (MANUAL).
+ClimateControl control;
+enum class ControlMode : uint8_t { Auto, Manual };
+ControlMode controlMode     = ControlMode::Auto;   // always AUTO after a boot / power cut
+uint32_t    lastManualKeyMs = 0;                   // for the 1 h time-out back to AUTO
+
+// ---------- Auto / manual ----------
+
+// A fan or heater key was pressed. The first one switches to MANUAL; the outputs
+// stay exactly as they are (the key then changes the one it's for).
+void enterManual() {
+  lastManualKeyMs = millis();   // every manual key restarts the 1 h time-out
+  if (controlMode == ControlMode::Manual) return;
+  controlMode = ControlMode::Manual;
+  Serial.println("Mode: MANUAL - your keys drive the fan and heater ('a' = back to AUTO)");
+}
+
+// Back to AUTO, starting from the outputs as they are now, so nothing jumps.
+void enterAuto(const char* why) {
+  if (controlMode == ControlMode::Auto) return;
+  controlMode = ControlMode::Auto;
+  control.takeOverFrom(heater.percent(), fan.percent());
+  Serial.printf("Mode: AUTO (%s)\n", why);
+}
+
+// During a batch, don't let a forgotten MANUAL run for days.
+void handleModeTimeout() {
+  if (controlMode != ControlMode::Manual) return;
+  const bool batchRunning = Batch::isDrying(batch.displayPhase());   // includes PAUSED / FAULT
+  if (batchRunning && millis() - lastManualKeyMs >= MANUAL_TIMEOUT_MS) {
+    enterAuto("1 h since the last manual key, during a batch");
+  }
+}
+
 // ---------- Inputs ----------
 
 void handleButton() {
@@ -111,13 +153,21 @@ void handleSerialKeys() {
     // Digits set the fan speed. A key arrives as its character code, and the
     // codes for '0'..'9' are in order, so '7' - '0' = 7.
     if (key >= '0' && key <= '9') {
+      enterManual();
       const uint8_t pct = static_cast<uint8_t>((key - '0') * 10);
       fan.setPercent(pct);
       Serial.printf("Fan: set to %u %%\n", pct);
       continue;
     }
 
+    // The fan and heater keys take over from the brain: MANUAL first.
+    if (key == 'f' || key == '+' || key == '=' || key == '-' || key == 'x') enterManual();
+
     switch (key) {
+      case 'a':
+        if (controlMode == ControlMode::Auto) Serial.println("Mode: already AUTO");
+        else                                  enterAuto("'a' pressed");
+        break;
       case 'l': batchLog.listFiles();   break;
       case 'd': batchLog.dumpCurrent(); break;
       case 'f':
@@ -186,7 +236,8 @@ void handleEnclosure() {
 
 void handleClimateSensor() {
   if (climate.update()) {
-    Serial.printf("Box: %5.2f C   %5.1f %%RH   |   Fan: %3u %%  %4u rpm   |   Heater: %2u %%",
+    Serial.printf("%-6s |   Box: %5.2f C   %5.1f %%RH   |   Fan: %3u %%  %4u rpm   |   Heater: %2u %%",
+                  controlMode == ControlMode::Auto ? "AUTO" : "MANUAL",
                   climate.temperatureC(), climate.humidity(), fan.percent(), fan.rpm(),
                   heater.appliedPercent());
     if (tachDebug) Serial.printf("   (raw %5u)", fan.rawRpm());
@@ -259,6 +310,18 @@ void handleFaults() {
 
 // ---------- Outputs ----------
 
+// Let the brain work out its heater and fan numbers (always, so they're ready
+// the moment you go back to AUTO). In AUTO, pass them on to the outputs.
+void handleControl() {
+  control.update(batch, climate, heaterBlockReason() == nullptr);
+  if (controlMode != ControlMode::Auto) return;   // MANUAL: the keys own the outputs
+
+  // Only on a change: setPercent() rewrites the PWM, and for the fan a rise
+  // restarts its spin-up grace time.
+  if (heater.percent() != control.heaterPct()) heater.setPercent(control.heaterPct());
+  if (fan.percent()    != control.fanPct())    fan.setPercent(control.fanPct());
+}
+
 // Work out what every LED should be showing, from the batch state.
 // Called every loop; that's fine because leds.set() only acts on changes.
 void renderLeds() {
@@ -303,13 +366,14 @@ void setup() {
   // Take the fan back straight away. While the pin isn't driven (power-up,
   // uploading, a crash) the fan's own pull-up makes it run flat out - on purpose:
   // full cooling is the safe failure. Doing this first keeps that roar to a blip.
+  // begin() leaves it at 0 %; the brain (AUTO) decides from the first loop().
   fan.begin();
-  fan.setPercent(FAN_START_PCT);
 
   Serial.begin(115200);
   delay(1500);
-  Serial.println("\n=== Step 4: scale (+ fan, heater) ===");
+  Serial.println("\n=== Step 7: automatic control ===");
   Serial.printf("Last restart: %s\n", Watchdog::lastResetReason());
+  Serial.println("Mode: AUTO. Any fan/heater key = MANUAL, a = back to AUTO");
   Serial.println("Keys: +/- = heater, x = heater off, 0-9/f = fan, t = tach debug, l/d = logs, h = watchdog test");
   Serial.printf("Heater capped at %u %% for testing\n", HEATER_MAX_PCT);
   Serial.println("Scale keys: z = zero (EMPTY rack), c = calibrate (known mass on), w = raw view");
@@ -363,8 +427,10 @@ void loop() {
   // 2. Logic
   handleFaults();
   batch.update();
+  handleModeTimeout();   // MANUAL -> AUTO if forgotten during a batch
 
   // 3. Outputs
+  handleControl();       // the brain's heater and fan numbers (used in AUTO)
   handleHeater();        // interlocks first, then the 2-second ON/OFF window
   renderLeds();
   leds.update();

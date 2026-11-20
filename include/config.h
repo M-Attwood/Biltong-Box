@@ -38,8 +38,7 @@ constexpr size_t   LOG_MIN_FREE_BYTES = 400 * 1024;   // room for one long batch
 constexpr uint8_t  FAN_PWM_CHANNEL         = 0;      // which of the ESP32's 16 PWM channels to use
 constexpr uint8_t  FAN_TACH_TIMER          = 1;      // which of the ESP32's 4 hardware timers samples the tach
 constexpr bool     FAN_PWM_INVERTED        = false;  // true ONLY if a 2N7000 transistor drives the blue wire
-constexpr uint8_t  FAN_START_PCT           = 40;     // speed at power-up, until the climate control (step 7) takes over
-constexpr uint16_t FAN_STALL_RPM           = 200;    // slower than this = not really spinning
+constexpr uint16_t FAN_STALL_RPM          = 200;    // slower than this = not really spinning
 constexpr uint8_t  FAN_STALL_CHECK_MIN_PCT = 20;     // below this the fan may stop on purpose, so don't judge it
 constexpr uint32_t FAN_SPINUP_GRACE_MS     = 5000;   // time allowed to get up to speed
 constexpr uint32_t FAN_STALL_TIME_MS       = 5000;   // too slow for this long = STALLED
@@ -62,6 +61,18 @@ constexpr float    MAX_AIR_HYSTERESIS_C = 2.0f;  // allowed again below 33 C
 constexpr float    SCALE_CAL_MASS_G     = 1000.0f;
 constexpr uint32_t SCALE_TIMEOUT_MS     = 500;     // no reading for this long = a failure (normal: every 100 ms)
 constexpr int32_t  SCALE_MIN_CAL_COUNTS = 1000;    // the known mass must move the reading at least this much
+
+// --- Automatic control (step 7) ---
+// Fan speeds for the states where the recipe isn't steering it.
+// (READY: fan off. Drying phases: see recipe.h.)
+constexpr uint8_t  FAN_PAUSED_PCT       = 20;    // door open: keep a gentle breeze, heater off
+constexpr uint8_t  FAN_DONE_PCT         = 20;    // finished: keep air moving until you unload
+constexpr uint8_t  FAN_SENSOR_FAULT_PCT = 30;    // no temp/RH reading: a steady "blind" breeze
+constexpr uint8_t  FAN_FULL_PCT         = 100;   // fan stall (best chance to restart) and over-temp (cool down)
+
+// Manual mode: during a batch, go back to AUTO this long after the last manual key.
+// (In READY there's no time-out, so bench tests can take as long as they like.)
+constexpr uint32_t MANUAL_TIMEOUT_MS = 60UL * 60UL * 1000UL;   // 1 hour
 
 // --- Watchdog ---
 // If loop() stops running for this long, the chip reboots itself.
