@@ -1,0 +1,145 @@
+"""Make realistic FAKE test logs, in exactly the box's CSV format.
+
+Why: to prove analyse_test.py finds the right answer BEFORE trusting it with
+real data. The fake box below has known numbers; the analysis should get them
+back. You can also use it to try the whole PC side today, with no board.
+
+    python make_fake_test.py                 -> fake_heat.csv and fake_check.csv
+    python make_fake_test.py --cap 30        -> as if the heater cap were 30 %
+
+The fake includes the awkward bits real data will have: a room that drifts,
+sensor noise, a 25-minute power cut, and 3 minutes on USB power (fan stopped).
+"""
+
+import argparse
+import math
+import os
+
+import numpy as np
+
+from biltong_model import BoxModel, FirmwarePI, DT
+
+# ---- The "true" fake box (the answers the analysis should find) ----
+C_AIR, C_MASS = 500.0, 15000.0       # J/C: air + pads, and the heavy parts
+H_COUPLE = 12.0                      # W/C between them
+UA_WALLS = 7.5                       # W/C through the tub walls
+UA_PER_FAN_PCT = 0.22                # W/C of extra air exchange per % of fan
+P_MAX = 55.0                         # W at 100 % (supply sag: a bit under 60)
+
+TRUE = BoxModel(b=P_MAX / 100.0 / C_AIR, g0=UA_WALLS / C_AIR, gf=UA_PER_FAN_PCT / C_AIR,
+                h=H_COUPLE / C_AIR, c=H_COUPLE / C_MASS)
+
+# The same scripts as src/test_run.cpp: (name, minutes, closed, level, fan %)
+HEAT_TEST = [("base", 60, False, 0.0, 20), ("heat", 180, False, 1.0, 20), ("fan", 120, False, 1.0, 50),
+             ("fanbk", 90, False, 1.0, 20), ("half", 120, False, 0.5, 20), ("cool", 180, False, 0.0, 20)]
+CHECK_TEST = [("base", 45, False, 0.0, 20), ("aim", 120, True, 0.6, 20), ("fan", 90, True, 0.6, 45),
+              ("down", 90, True, 0.3, 20)]
+
+rng = np.random.default_rng(7)
+
+
+def room_c(t_s):
+    """A room that warms 1.2 C over 12.5 h, with a slow 0.3 C wobble on top."""
+    h = t_s / 3600.0
+    return 22.0 + 1.2 * h / 12.5 + 0.3 * math.sin(2 * math.pi * h / 6.0)
+
+
+def rh_pct(ta, troom, rh_room=55.0):
+    """Same water in the air, warmer air -> lower relative humidity."""
+    psat = lambda t: 6.112 * math.exp(17.62 * t / (243.12 + t))
+    return rh_room * psat(troom) / psat(ta)
+
+
+def fmt(v, d):
+    return "" if v is None or (isinstance(v, float) and math.isnan(v)) else f"{v:.{d}f}"
+
+
+def make(program, script, cap, kp, ti_s, lift_at_100, power_cut_h=None, usb_peek_h=None):
+    lines = [f"# biltong test,program={program},heater_cap={cap},kp={kp:.2f},ti_s={ti_s:.0f},lift_at_100={lift_at_100:.2f}",
+             "t_s,step,heater_cmd,heater_pct,fan_pct,rpm,temp_c,rh_pct,weight_g,aim_c,note"]
+    reach = lift_at_100 * cap / 100.0
+    x = np.array([room_c(0), room_c(0)])
+    t_log = 0          # what the box's clock says (stops during power cuts)
+    t_real = 0.0       # what the room's clock says
+    pi = FirmwarePI(kp, ti_s, 0.0, cap)
+    heat_cmd = 0
+    base_c, base_samples = float("nan"), []
+    cut_done = peek_done = back_on_12v = False
+
+    for i, (name, minutes, closed, level, fan) in enumerate(script):
+        note = "start base" if i == 0 else name
+        if closed:
+            aim = base_c + level * reach
+            if not script[i - 1][2]:
+                pi.start_from(heat_cmd)
+        else:
+            aim = float("nan")
+            heat_cmd = int(math.floor(level * cap + 0.5))
+        for k in range(int(minutes * 60 / DT)):
+            # A power cut: no heat, no fan, the box's clock stops, then "resumed".
+            if power_cut_h and not cut_done and t_log >= power_cut_h * 3600:
+                cut_done = True
+                for _ in range(int(25 * 60 / DT)):
+                    Ad, Bd = TRUE.matrices(0.0)
+                    x = Ad @ x + Bd @ np.array([0.0, room_c(t_real)])
+                    t_real += DT
+                note = "resumed"
+            # 3 minutes on USB: no 12 V, so the fan stops and the heater is blocked.
+            # Each power swap is a reboot, so the log says "resumed" both times.
+            on_usb = bool(usb_peek_h) and usb_peek_h * 3600 <= t_log < usb_peek_h * 3600 + 180
+            if on_usb and not peek_done:
+                peek_done = True
+                note = "resumed"
+            if peek_done and not on_usb and not back_on_12v:
+                back_on_12v = True
+                note = "resumed"
+
+            if closed and not math.isnan(x[0]):
+                heat_cmd = int(math.floor(pi.update(aim, x[0] + rng.normal(0, 0.006), DT, not on_usb) + 0.5))
+            applied = 0 if on_usb else heat_cmd
+            fan_real = 0.0 if on_usb else float(fan)
+            rpm = 0 if on_usb else int(fan * 44 + rng.normal(0, 15))
+
+            Ad, Bd = TRUE.matrices(fan_real)
+            x = Ad @ x + Bd @ np.array([applied, room_c(t_real)])
+            t_real += DT
+            t_log += int(DT)
+
+            ta = x[0] + rng.normal(0, 0.006)                         # 10 x 1 s averages of a 0.02 C-noise sensor
+            grams = 412.0 + 2.5 * (ta - 22.0) + rng.normal(0, 0.4)   # empty rack, 2.5 g per C of drift
+            if i == 0 and k >= (minutes - 10) * 60 / DT:
+                base_samples.append(ta)
+            lines.append(f"{t_log},{i + 1},{heat_cmd},{applied},{fan},{rpm},"   # fan_pct = what it ASKED for
+                         f"{ta:.2f},{rh_pct(ta, room_c(t_real)):.1f},{grams:.1f},{fmt(aim, 2)},{note}")
+            note = ""
+        if i == 0:
+            base_c = float(np.mean(base_samples))
+    lines.append(f"{t_log},,,,,,,,,,end")
+    return lines
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--cap", type=int, default=100, help="heater cap %% the fake box runs with (default 100)")
+    ap.add_argument("--kp", type=float, default=20.0, help="PI gain used in the fake check test")
+    ap.add_argument("--ti", type=float, default=900.0, help="PI integral time (s) used in the fake check test")
+    ap.add_argument("--out", default=".", help="folder for the two CSV files")
+    a = ap.parse_args()
+
+    os.makedirs(a.out, exist_ok=True)
+    heat = make("heat", HEAT_TEST, a.cap, a.kp, a.ti, 4.5, power_cut_h=5.2, usb_peek_h=9.0)
+    check = make("check", CHECK_TEST, a.cap, a.kp, a.ti, 4.5)
+    for name, lines in (("fake_heat.csv", heat), ("fake_check.csv", check)):
+        path = os.path.join(a.out, name)
+        with open(path, "w", newline="\n") as f:
+            f.write("\n".join(lines) + "\n")
+        print(f"wrote {path} ({len(lines)} lines)")
+
+    lo, hi = TRUE.time_constants(20)
+    print(f"TRUE fake box: lift at 100 % heat, fan 20 % = {TRUE.lift(100, 20):.2f} C; "
+          f"at fan 50 % = {TRUE.lift(100, 50):.2f} C; time constants {lo:.0f} s and {hi / 60:.1f} min; "
+          f"load-cell drift 2.5 g/C")
+
+
+if __name__ == "__main__":
+    main()

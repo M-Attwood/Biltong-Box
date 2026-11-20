@@ -1,0 +1,50 @@
+# PC tools: tuning the heater from real data
+
+Run these from a terminal in the `firmware` folder (VS Code: Terminal → New Terminal).
+They use two Pythons on your PC:
+
+| Script | Runs with | Does |
+|---|---|---|
+| `fetch_log.py` | PlatformIO's Python (it has the serial library) | Gets the newest test log off the box over USB |
+| `analyse_test.py` | your normal `python` (numpy, scipy, matplotlib) | Fits the model, recommends gains, or scores a check test |
+| `make_fake_test.py` | your normal `python` | Makes fake test logs from a known box, to try or test the analysis |
+| `biltong_model.py` | (shared code) | The heat model and an exact copy of the firmware PI |
+
+## The full loop
+
+1. **On the box:** 5 quick presses in READY, pick **heat**, long press. Leave it 12.5 h (tub empty, door shut, steady room).
+2. When the screen says **TEST DONE**: unplug the XT30, plug in USB, close the Serial Monitor, then:
+   ```powershell
+   & "$env:USERPROFILE\.platformio\penv\Scripts\python.exe" tools\fetch_log.py
+   ```
+   The log is saved in `..\test_logs\` (next to `firmware\`).
+3. Analyse it:
+   ```powershell
+   python tools\analyse_test.py ..\test_logs\test_0001.csv
+   ```
+   It prints what it found about the box and three lines to paste into `include/config.h`.
+   It also saves `_fit.png`, `_tuning.png` and `_summary.txt` next to the CSV.
+4. Paste the lines, build, upload. Then run the **check** test the same way (about 5.75 h) and analyse it:
+   it says GOOD, TOO SLOW or TOO TWITCHY.
+
+## Try it now, with no board
+
+```powershell
+python tools\make_fake_test.py --out ..\test_logs\fake
+python tools\analyse_test.py ..\test_logs\fake\fake_heat.csv
+python tools\analyse_test.py ..\test_logs\fake\fake_check.csv
+```
+The fake box's true numbers are printed by `make_fake_test.py`; the analysis should find them.
+
+## How the tuning chooses
+
+It simulates the firmware's own PI loop on the fitted model for 90 Kp/Ti pairs.
+A pair is only **safe** if its sensitivity peak Ms ≤ 1.6 (at least 2.7× gain margin
+and 36° phase margin). That has to hold on the fitted model **and** on pessimistic
+versions of it: slower pads, a late sensor, and ±50 % heater strength.
+Of the safe pairs it takes the one with the least error, then the gentlest of
+those within 10 % of it.
+
+**Limits:** with no room sensor, the room is assumed to drift in a straight line,
+so run the test somewhere steady (an inside room, overnight). A test at the 30 %
+heater cap still works, but its time constants are less trustworthy.
