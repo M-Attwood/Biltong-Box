@@ -39,13 +39,13 @@
 // Fan: off at boot (READY, AUTO). Its RPM is measured every second. If it's asked to spin
 // but doesn't -> FAULT 2 (red LED flashes twice); it recovers when it spins again.
 //
-// Heater: starts at 0 %. '+' / '-' change it in 10 % steps, capped at 30 % for
-// testing. It only runs while ALL the interlocks are happy: sensor OK, air below
-// 35 C, fan proven spinning, lid/door shut, no fault. Air at 35 C or more ->
+// Heater: starts at 0 %. '+' / '-' change it in 10 % steps, capped at
+// HEATER_MAX_PCT (config.h). It only runs while ALL the interlocks are happy: sensor
+// OK, air below 35 C, fan proven spinning, door shut, no fault. Air at 35 C or more ->
 // FAULT 3 (three red flashes) until it cools below 33 C.
 //
-// Lid / tray: lid off (or tray out) during drying -> PAUSED (green blinks).
-// Everything closed again -> carries on where it left off.
+// Door: opened during drying -> PAUSED (green blinks). Shut again -> carries on
+// where it left off.
 //
 // Saving: the batch is saved to flash; after a power cut or reboot it resumes.
 // Watchdog: if loop() freezes for 5 s, the chip reboots itself.
@@ -99,10 +99,9 @@ Batch      batch;
 BatchStore store;
 BatchLog   batchLog;
 
-// Reed switches. "Active" = magnet present = lid ON / tray IN.
-// No internal pull-up: GPIO 36/39 don't have one; the module's resistor does the job.
-DebouncedInput lidSwitch (PIN_LID_SWITCH,  LID_SWITCH_ACTIVE_LOW,  false, REED_DEBOUNCE_MS);
-DebouncedInput traySwitch(PIN_TRAY_SWITCH, TRAY_SWITCH_ACTIVE_LOW, false, REED_DEBOUNCE_MS);
+// The door reed switch. "Active" = magnet present = door SHUT.
+// No internal pull-up: GPIO 36 doesn't have one; the module's resistor does the job.
+DebouncedInput doorSwitch(PIN_DOOR_SWITCH, DOOR_SWITCH_ACTIVE_LOW, false, REED_DEBOUNCE_MS);
 
 // The climate sensor. Everything below uses `climate`, which only knows it's
 // "some ClimateSensor". Swapping the DHT11 for the SHT41 was just these two
@@ -566,22 +565,19 @@ void handleSerialKeys() {
   }
 }
 
-// Log a switch change, e.g. "Lid: OFF".
+// Log a switch change, e.g. "Door: OPEN".
 void logEdge(const char* what, Edge edge, const char* activeWord, const char* inactiveWord) {
   if (edge == Edge::Activated)   Serial.printf("%s: %s\n", what, activeWord);
   if (edge == Edge::Deactivated) Serial.printf("%s: %s\n", what, inactiveWord);
 }
 
-void handleEnclosure() {
-  if (DOOR_SWITCH_FITTED) logEdge("Lid", lidSwitch.update(), "ON", "OFF");
-  if (TRAY_SWITCH_FITTED) logEdge("Tray", traySwitch.update(), "IN", "OUT");
+void handleDoor() {
+  if (DOOR_SWITCH_FITTED) logEdge("Door", doorSwitch.update(), "SHUT", "OPEN");
 
-  // A switch that isn't fitted counts as closed (door shut, tray in).
-  const bool lidOff  = DOOR_SWITCH_FITTED && !lidSwitch.active();
-  const bool trayOut = TRAY_SWITCH_FITTED && !traySwitch.active();
-  const bool open    = lidOff || trayOut;
+  // A switch that isn't fitted counts as shut.
+  const bool open = DOOR_SWITCH_FITTED && !doorSwitch.active();
 
-  // Pause follows the box: open while drying -> pause; all closed -> resume.
+  // Pause follows the door: opened while drying -> pause; shut -> resume.
   if (open && Batch::isDrying(batch.phase()))       batch.pause();
   else if (!open && batch.phase() == Phase::Paused) batch.resume();
 }
@@ -651,7 +647,7 @@ const char* heaterBlockReason() {
   if (!climate.ok())                                    return "sensor not OK";
   if (overTemp)                                         return "air too hot";
   if (fan.stalled() || fan.rpm() < FAN_STALL_RPM)       return "fan not proven spinning";
-  if (DOOR_SWITCH_FITTED && !lidSwitch.active())        return "door open";
+  if (DOOR_SWITCH_FITTED && !doorSwitch.active())       return "door open";
   if (batch.phase() == Phase::Fault)                    return "fault active";
   return nullptr;
 }
@@ -836,16 +832,10 @@ void setup() {
   else                    Serial.println("Scale: NOT calibrated yet - empty rack 'z', then known mass 'c'");
 
   if (DOOR_SWITCH_FITTED) {
-    lidSwitch.begin();
-    Serial.printf("Door: %s\n", lidSwitch.active() ? "SHUT" : "OPEN");
+    doorSwitch.begin();
+    Serial.printf("Door: %s\n", doorSwitch.active() ? "SHUT" : "OPEN");
   } else {
     Serial.println("Door: switch not fitted (assumed shut)");
-  }
-  if (TRAY_SWITCH_FITTED) {
-    traySwitch.begin();
-    Serial.printf("Tray: %s\n", traySwitch.active() ? "IN" : "OUT");
-  } else {
-    Serial.println("Tray: switch not fitted (assumed IN)");
   }
 
   button.begin();
@@ -872,7 +862,7 @@ void loop() {
   // 1. Inputs
   handleButton();
   handleSerialKeys();
-  handleEnclosure();
+  handleDoor();
   handleClimateSensor();
   fan.update();          // works out the RPM and the stall check, once a second
   scale.update();        // takes a reading whenever the amplifier has one (10 a second)

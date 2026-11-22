@@ -15,11 +15,11 @@ constexpr int PIN_LED_FAULT  = 2;   // board label D9  - red (also the on-board 
 // --- Button ---
 constexpr int PIN_BUTTON = 15;      // board label A4 - the other side of the button goes to GND
 
-// --- Lid and tray reed switches ---
-// GPIO 36 and 39 are INPUT-ONLY and have NO internal pull-up:
+// --- Door reed switch ---
+// GPIO 36 is INPUT-ONLY and has NO internal pull-up:
 // the pull-up resistor must be on the switch module (or added externally).
-constexpr int PIN_LID_SWITCH  = 36; // board label A0
-constexpr int PIN_TRAY_SWITCH = 39; // board label A1
+constexpr int PIN_DOOR_SWITCH = 36; // board label A0
+// GPIO 39 (board label A1) is spare: it was the tray switch, which the tub doesn't have.
 
 // --- I2C bus: SHT41 temperature/humidity sensor (0x44), later the OLED (0x3C) ---
 constexpr int PIN_I2C_SDA = 21;     // board label SDA

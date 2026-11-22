@@ -4,24 +4,18 @@
 #pragma once
 #include <Arduino.h>
 
-// --- Lid switch (Mini reed module, KY-021) ---
+// --- Door switch (Mini reed module, KY-021) ---
+// The reed sits on the tub's rim and the magnet on its lid, which is the door.
 // The module's resistor pulls the pin HIGH; the magnet closes the reed and
-// pulls it LOW. So "magnet present" (= lid ON) reads LOW.
-constexpr bool LID_SWITCH_ACTIVE_LOW = true;
+// pulls it LOW. So "magnet present" (= door SHUT) reads LOW.
+constexpr bool DOOR_SWITCH_ACTIVE_LOW = true;
 
-// The lid switch is now the DOOR switch (the code still calls it "lid").
 // Switched off for bench testing: a hand-held magnet chatters at the edge of its
 // range. While false, the door counts as SHUT and the switch is ignored.
 // Set back to true once the reed and magnet are mounted on the tub and lid.
 constexpr bool DOOR_SWITCH_FITTED = false;
 
-// --- Tray switch (reed module with comparator, KY-025) ---
-// Not connected yet. While false, the tray is assumed to be IN, and pin A1 is
-// ignored (an unconnected input-only pin "floats" and reads random values).
-constexpr bool TRAY_SWITCH_FITTED     = false;
-constexpr bool TRAY_SWITCH_ACTIVE_LOW = true;   // check this when it's fitted
-
-// Reed switches bounce like buttons, and the lid gets wobbled as it goes on.
+// Reed switches bounce like buttons, and the door gets wobbled as it shuts.
 constexpr uint32_t REED_DEBOUNCE_MS = 50;
 
 // --- Saving (power-cut resume) ---
