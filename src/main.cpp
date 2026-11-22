@@ -46,7 +46,8 @@
 // FAULT 3 (three red flashes) until it cools below 33 C.
 //
 // Door: opened during drying -> PAUSED (green blinks). Shut again -> carries on
-// where it left off.
+// where it left off. 3 quick presses of the button switch the door switch on/off
+// (all LEDs: solid = on, blinking = off; saved). Every Serial line shows the door.
 //
 // Saving: the batch is saved to flash; after a power cut or reboot it resumes.
 // Watchdog: if loop() freezes for 5 s, the chip reboots itself.
@@ -69,6 +70,7 @@
 
 #include <Arduino.h>
 #include <Wire.h>
+#include <Preferences.h>
 #include "pins.h"
 #include "config.h"
 #include "faults.h"
@@ -109,6 +111,20 @@ BatchLog   batchLog;
 // The door reed switch. "Active" = magnet present = door SHUT.
 // No internal pull-up: GPIO 36 doesn't have one; the module's resistor does the job.
 DebouncedInput doorSwitch(PIN_DOOR_SWITCH, DOOR_SWITCH_ACTIVE_LOW, false, REED_DEBOUNCE_MS);
+
+// Is the door switch IN USE? 3 quick presses of the button turn it on/off, and
+// the choice is saved in flash. Off = the reed is still read and shown, but the
+// door always counts as shut (no pause, no "door open" interlock).
+Preferences settings;                  // small saved settings: namespace "biltongset"
+bool        doorSwitchOn = DOOR_SWITCH_FITTED;
+uint32_t    doorFlashMs  = 0;          // when the LEDs started showing a toggle
+bool        doorFlashing = false;
+
+// The door, as words: "SHUT" / "OPEN", or lower case "(ignored)" when the switch is off.
+const char* doorText() {
+  if (doorSwitchOn) return doorSwitch.active() ? "SHUT" : "OPEN";
+  return doorSwitch.active() ? "shut (ignored)" : "open (ignored)";
+}
 
 // The climate sensor. Everything below uses `climate`, which only knows it's
 // "some ClimateSensor". Swapping the DHT11 for the SHT41 was just these two
@@ -353,26 +369,47 @@ void handleModeTimeout() {
 
 // ---------- Inputs ----------
 
-// Count quick short presses in READY. Returns true on the MENU_TAPS-th one in a
-// row (each within MENU_TAP_GAP_MS of the last). "static" variables inside a
-// function keep their values between calls, like members of a tiny object.
-bool menuTapsDone() {
-  static uint8_t  taps        = 0;
-  static uint32_t lastTapMs   = 0;
-  static Profile  profileBefore = Profile::Medium;
+// ---- Quick presses: a "burst" is short presses each within MENU_TAP_GAP_MS ----
+//   5 in READY      -> the test menu, straight away on the 5th
+//   exactly 3       -> door switch on/off, once the burst is over (no press for
+//                      MENU_TAP_GAP_MS), so the first 3 of 5 never count as 3
+struct TapBurst {
+  uint8_t  count         = 0;
+  uint32_t lastMs        = 0;
+  Profile  profileBefore = Profile::Medium;   // READY: the profile before the taps changed it
+};
+TapBurst taps;
 
+// Call on every short press in normal use. Returns how many taps so far.
+uint8_t countTap() {
   const uint32_t now = millis();
-  if (taps == 0 || now - lastTapMs > MENU_TAP_GAP_MS) {
-    taps          = 0;                  // too slow: this press starts a new count
-    profileBefore = batch.profile();    // remember the profile before the taps changed it
+  if (taps.count == 0 || now - taps.lastMs > MENU_TAP_GAP_MS) {
+    taps.count         = 0;                  // too slow: this press starts a new burst
+    taps.profileBefore = batch.profile();
   }
-  taps++;
-  lastTapMs = now;
-  if (taps < MENU_TAPS) return false;
+  taps.count++;
+  taps.lastMs = now;
+  return taps.count;
+}
 
-  taps = 0;
-  batch.selectProfile(profileBefore);   // the taps were for the menu, not the profile
-  return true;
+// Once a burst is over: how many taps it had (just once; 0 = none, or not over yet).
+uint8_t tapBurstOver() {
+  if (taps.count == 0 || millis() - taps.lastMs <= MENU_TAP_GAP_MS) return 0;
+  const uint8_t n = taps.count;
+  taps.count = 0;
+  return n;
+}
+
+void toggleDoorSwitch() {
+  doorSwitchOn = !doorSwitchOn;
+  settings.putBool("doorOn", doorSwitchOn);          // remembered through restarts and power cuts
+  if (batch.phase() == Phase::Ready) batch.selectProfile(taps.profileBefore);   // the taps weren't for the profile
+  doorFlashMs  = millis();                           // renderLeds() shows it for a moment
+  doorFlashing = true;
+  Serial.printf("Door switch: %s - door %s (3 quick presses to turn it %s)\n",
+                doorSwitchOn ? "ON - opening the door pauses the batch and blocks the heater"
+                             : "OFF - the door is ignored (counts as shut)",
+                doorSwitch.active() ? "SHUT" : "OPEN", doorSwitchOn ? "off" : "on");
 }
 
 void handleButton() {
@@ -383,6 +420,9 @@ void handleButton() {
     Serial.println("TEST menu: closed (30 s untouched)");
     display.showMain();
   }
+
+  // A burst of exactly 3 quick presses has just ended: door switch on/off.
+  if (tapBurstOver() == DOOR_TOGGLE_TAPS) toggleDoorSwitch();
 
   const Button::Event ev = button.update();
   if (ev == Button::Event::None) return;
@@ -454,7 +494,9 @@ void handleButton() {
   // 5. Normal use. Short = look, long = act.
   if (batch.phase() == Phase::Ready) {
     if (shortPress) {
-      if (menuTapsDone()) {               // the 5th quick press: open the test menu
+      if (countTap() == MENU_TAPS) {      // the 5th quick press: open the test menu
+        taps.count = 0;                   // the burst is used up
+        batch.selectProfile(taps.profileBefore);   // the taps were for the menu, not the profile
         testMenu    = true;
         menuChoice  = 0;
         menuTouchMs = millis();
@@ -469,8 +511,8 @@ void handleButton() {
     return;
   }
 
-  // Drying, PAUSED, FAULT or DONE.
-  if (ev == Button::Event::ShortPress) display.nextScreen();
+  // Drying, PAUSED, FAULT or DONE. (3 quick presses also toggle the door switch.)
+  if (ev == Button::Event::ShortPress) { countTap(); display.nextScreen(); }
   else                                 batch.stop();   // STOP, or clear DONE
 }
 
@@ -608,10 +650,14 @@ void logEdge(const char* what, Edge edge, const char* activeWord, const char* in
 }
 
 void handleDoor() {
-  if (DOOR_SWITCH_FITTED) logEdge("Door", doorSwitch.update(), "SHUT", "OPEN");
+  // The reed is read ALL the time - before a batch, and even with the switch
+  // turned off - so you can always test it. Each change is printed once.
+  logEdge("Door", doorSwitch.update(),
+          doorSwitchOn ? "SHUT" : "shut (ignored: door switch off)",
+          doorSwitchOn ? "OPEN" : "open (ignored: door switch off)");
 
-  // A switch that isn't fitted counts as shut.
-  const bool open = DOOR_SWITCH_FITTED && !doorSwitch.active();
+  // A switch that's turned off counts as shut.
+  const bool open = doorSwitchOn && !doorSwitch.active();
 
   // Pause follows the door: opened while drying -> pause; shut -> resume.
   if (open && Batch::isDrying(batch.phase()))       batch.pause();
@@ -627,8 +673,8 @@ void handleClimateSensor() {
     else if (testRun.running() && !isnan(testRun.aimC())) Serial.printf(" (aim %.2f)", testRun.aimC());
     Serial.printf("   %5.1f %%RH", climate.humidity());
     if (aim) Serial.printf(" (%.0f-%.0f)", aim->rhLow, aim->rhHigh);
-    Serial.printf("   |   Fan: %3u %%  %4u rpm   |   Heater: %3u %%",
-                  fan.percent(), fan.rpm(), heater.appliedPercent());
+    Serial.printf("   |   Fan: %3u %%  %4u rpm   |   Heater: %3u %%   |   Door: %s",
+                  fan.percent(), fan.rpm(), heater.appliedPercent(), doorText());
     if (tachDebug) Serial.printf("   (raw %5u)", fan.rawRpm());
 
     // Scale: grams once calibrated; otherwise say why there's no weight.
@@ -683,7 +729,7 @@ const char* heaterBlockReason() {
   if (!climate.ok())                                    return "sensor not OK";
   if (overTemp)                                         return "air too hot";
   if (fan.stalled() || fan.rpm() < FAN_STALL_RPM)       return "fan not proven spinning";
-  if (DOOR_SWITCH_FITTED && !doorSwitch.active())       return "door open";
+  if (doorSwitchOn && !doorSwitch.active())             return "door open";
   if (batch.phase() == Phase::Fault)                    return "fault active";
   return nullptr;
 }
@@ -762,6 +808,17 @@ void handleControl() {
 // Work out what every LED should be showing, from the batch state.
 // Called every loop; that's fine because leds.set() only acts on changes.
 void renderLeds() {
+  // The door switch was just switched with 3 quick presses: all six LEDs say
+  // which way for DOOR_FLASH_MS - solid = ON, blinking = OFF - then back to normal.
+  if (doorFlashing) {
+    if (millis() - doorFlashMs < DOOR_FLASH_MS) {
+      constexpr Led ALL[6] = { Led::Power, Led::Phase1, Led::Phase2, Led::Phase3, Led::Done, Led::Fault };
+      for (Led l : ALL) leds.set(l, doorSwitchOn ? Mode::On : Mode::Blink);
+      return;
+    }
+    doorFlashing = false;
+  }
+
   const Phase shown = batch.displayPhase();
 
   // LED 1 green: on = powered, blinking = paused.
@@ -829,7 +886,7 @@ void handleDashboard() {
   s.integrityPts   = progress.integrityPts();
   s.grade          = progress.grade();
   s.byWeight       = progress.byWeight();
-  s.door           = !DOOR_SWITCH_FITTED ? "no switch" : (doorSwitch.active() ? "shut" : "OPEN");
+  s.door           = doorText();
   s.warnings       = allWarnings();
   s.uptimeS        = millis() / 1000;
   dashboard.publish(s);
@@ -913,12 +970,13 @@ void setup() {
   if (scale.calibrated()) Serial.println("Scale: zero and calibration loaded from flash");
   else                    Serial.println("Scale: NOT calibrated yet - empty rack 'z', then known mass 'c'");
 
-  if (DOOR_SWITCH_FITTED) {
-    doorSwitch.begin();
-    Serial.printf("Door: %s\n", doorSwitch.active() ? "SHUT" : "OPEN");
-  } else {
-    Serial.println("Door: switch not fitted (assumed shut)");
-  }
+  // Door switch: in use unless 3 quick presses turned it off (saved in flash).
+  // getBool's second value is the default, for the very first boot.
+  settings.begin("biltongset", /*readOnly=*/false);
+  doorSwitchOn = settings.getBool("doorOn", DOOR_SWITCH_FITTED);
+  doorSwitch.begin();
+  Serial.printf("Door switch: %s - door %s (3 quick presses = switch on/off)\n",
+                doorSwitchOn ? "ON" : "OFF (ignored)", doorSwitch.active() ? "SHUT" : "OPEN");
 
   button.begin();
   batch.begin();

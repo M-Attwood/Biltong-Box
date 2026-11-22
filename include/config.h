@@ -10,11 +10,13 @@
 // pulls it LOW. So "magnet present" (= door SHUT) reads LOW.
 constexpr bool DOOR_SWITCH_ACTIVE_LOW = true;
 
-// true = the reed and magnet are fitted, so the door is watched: opening it
-// pauses a batch and blocks the heater. (Back on since 2026-11-22. It was off for
-// bench testing, because a hand-held magnet chatters at the edge of its range.)
-// false = the door always counts as SHUT and the switch is ignored.
-constexpr bool DOOR_SWITCH_FITTED = true;
+// Door switch ON = the door is watched: opening it pauses a batch and blocks the
+// heater. OFF = the door always counts as SHUT (the reed is still read and shown).
+// 3 quick presses of the button switch it on/off at any time, and the choice is
+// saved in flash. This is only the setting for the very first boot.
+constexpr bool     DOOR_SWITCH_FITTED = true;
+constexpr uint8_t  DOOR_TOGGLE_TAPS   = 3;      // quick presses (each within MENU_TAP_GAP_MS)
+constexpr uint32_t DOOR_FLASH_MS      = 2000;   // all LEDs show the new setting this long
 
 // Reed switches bounce like buttons, and the door gets wobbled as it shuts.
 constexpr uint32_t REED_DEBOUNCE_MS = 50;
