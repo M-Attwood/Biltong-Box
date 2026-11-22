@@ -4,6 +4,7 @@
 #include "web_page.h"
 #include "faults.h"
 #include "warnings.h"
+#include "recipe.h"
 #include <WiFi.h>
 #include <LittleFS.h>
 #include <cstdarg>   // va_list: functions that take "any number of arguments", like printf
@@ -169,6 +170,23 @@ void WebDashboard::handleNow() {
   j.text("door",         s.door);
   j.integer("uptimeS",   static_cast<long>(s.uptimeS));
   j.integer("rssi",      WiFi.RSSI());
+
+  // The recipe (recipe.h), so the charts can draw each phase's aim and band
+  // and the phase cards can show the targets. It never changes while running.
+  j.integer("drying1Hours",   DRYING1_HOURS);
+  j.integer("drying2GoalPct", DRYING2_GOAL_PCT);
+  j.key("recipe");
+  j.raw("[");
+  const Batch::Phase phases[3] = { Batch::Phase::Drying1, Batch::Phase::Drying2, Batch::Phase::Finishing };
+  for (uint8_t i = 0; i < 3; i++) {
+    const PhaseTargets* t = targetsFor(phases[i]);
+    char item[160];
+    snprintf(item, sizeof(item),
+             "%s{\"phase\":\"%s\",\"tempC\":%.1f,\"rhLow\":%.0f,\"rhHigh\":%.0f,\"fanMin\":%u,\"fanMax\":%u}",
+             i ? "," : "", Batch::phaseName(phases[i]), t->tempC, t->rhLow, t->rhHigh, t->fanMinPct, t->fanMaxPct);
+    j.raw(item);
+  }
+  j.raw("]");
 
   // The active warnings, as a list of {name, text}.
   j.key("warnings");

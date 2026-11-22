@@ -78,6 +78,12 @@ def now_json():
         "lossPct": round(loss, 2), "integrityPts": 0.6, "grade": "G", "byWeight": True,
         "door": "shut", "uptimeS": int(time.time() - STARTED) + 151200, "rssi": -63,
         "warnings": [{"name": "TEMP_LOW", "text": "heater at its limit, air still over 1 C below the aim (cold room?)"}],
+        "drying1Hours": 12, "drying2GoalPct": 80,
+        "recipe": [
+            {"phase": "DRYING 1", "tempC": 23.0, "rhLow": 50, "rhHigh": 60, "fanMin": 20, "fanMax": 60},
+            {"phase": "DRYING 2", "tempC": 27.5, "rhLow": 40, "rhHigh": 50, "fanMin": 20, "fanMax": 50},
+            {"phase": "FINISHING", "tempC": 25.0, "rhLow": 45, "rhHigh": 55, "fanMin": 20, "fanMax": 40},
+        ],
     }).encode("utf-8")
 
 

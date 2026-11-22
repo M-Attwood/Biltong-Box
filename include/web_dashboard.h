@@ -75,5 +75,5 @@ private:
   WebServer         server_{80};       // port 80: the normal one for http://
   SemaphoreHandle_t lock_ = nullptr;   // the mutex that guards state_
   DashState         state_;
-  char              json_[3072];       // /api/now is built here (kept off the task's stack)
+  char              json_[4096];       // /api/now is built here (kept off the task's stack)
 };
