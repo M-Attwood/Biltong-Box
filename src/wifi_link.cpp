@@ -122,7 +122,10 @@ void WifiLink::onConnected() {
   // Once only: they keep running through later reconnects.
   if (!mdnsStarted_) {
     mdnsStarted_ = MDNS.begin(WIFI_HOSTNAME);
-    if (mdnsStarted_) Serial.printf("Wi-Fi: the box answers to %s.local\n", WIFI_HOSTNAME);
+    if (mdnsStarted_) {
+      MDNS.addService("http", "tcp", 80);   // tells the network "there's a web page here" (step 15)
+      Serial.printf("Wi-Fi: the box answers to %s.local\n", WIFI_HOSTNAME);
+    }
     else              Serial.println("Wi-Fi: couldn't start the .local name (use the IP address)");
   }
   if (!clockStarted_) {

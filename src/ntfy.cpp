@@ -140,6 +140,7 @@ int Ntfy::post(const Message& m) {
   const char priority[2] = { static_cast<char>('0' + m.priority), '\0' };   // e.g. "4"
   http.addHeader("Priority", priority);
   if (m.tags[0] != '\0') http.addHeader("Tags", m.tags);
+  http.addHeader("Click", String("http://") + WIFI_HOSTNAME + ".local/");   // tap the message: open the dashboard
   http.addHeader("Content-Type", "text/plain; charset=utf-8");
 
   // A message that had to wait (Wi-Fi down, ntfy busy) says how old it is.

@@ -94,6 +94,7 @@
 #include "wifi_link.h"
 #include "ntfy.h"
 #include "alerts.h"
+#include "web_dashboard.h"
 
 using Mode  = StatusLeds::Mode;
 using Phase = Batch::Phase;
@@ -129,6 +130,7 @@ Display  display;          // the 0.91" OLED
 WifiLink wifi;             // home Wi-Fi, biltong.local and the clock (step 13)
 Ntfy        ntfy;          // sends phone messages in the background (step 14)
 PhoneAlerts alerts;        // decides which messages to send
+WebDashboard dashboard;    // the web page at http://biltong.local (step 15)
 
 // Who drives the heater and fan: the brain (AUTO), the Serial keys (MANUAL),
 // or a scripted tuning test (TEST - see test_run.h).
@@ -792,6 +794,47 @@ void renderLeds() {
 }
 
 // Collect everything the screen shows into one struct, and hand it over.
+// Once a second, hand the dashboard's web task a fresh copy of the readings
+// (it runs on the other core, so it never reads our objects directly).
+void handleDashboard() {
+  static uint32_t lastMs = 0;
+  if (!dashboard.running() || millis() - lastMs < 1000) return;
+  lastMs = millis();
+
+  DashState s;
+  s.phase       = batch.phase();
+  s.dryingPhase = batch.displayPhase();
+  s.profile     = batch.profile();
+  s.faultCode   = batch.faultCode();
+  s.batchNo     = batchLog.batchNo();
+  s.batchHours  = batch.batchMs() / 3600000.0f;
+  s.speed       = batch.speed();
+  s.mode        = modeName();
+  s.tempC       = climate.temperatureC();
+  s.rh          = climate.humidity();
+  if (const PhaseTargets* aim = control.targets()) {   // nullptr when not drying
+    s.aimC   = aim->tempC;
+    s.rhLow  = aim->rhLow;
+    s.rhHigh = aim->rhHigh;
+  }
+  s.heaterPct      = heater.appliedPercent();
+  s.heaterLimitPct = heater.limitPct();
+  s.heaterBlock    = heaterBlockReason();
+  s.heaterBlocked  = s.heaterBlock != nullptr && heater.percent() > 0;   // wants heat, isn't allowed
+  s.fanPct         = fan.percent();
+  s.fanRpm         = fan.rpm();
+  s.startG         = batch.startWeightG();
+  s.nowG           = scale.grams();
+  s.lossPct        = progress.lossPct();
+  s.integrityPts   = progress.integrityPts();
+  s.grade          = progress.grade();
+  s.byWeight       = progress.byWeight();
+  s.door           = !DOOR_SWITCH_FITTED ? "no switch" : (doorSwitch.active() ? "shut" : "OPEN");
+  s.warnings       = allWarnings();
+  s.uptimeS        = millis() / 1000;
+  dashboard.publish(s);
+}
+
 void handleDisplay() {
   DisplayData d;
   d.phase         = batch.phase();
@@ -899,6 +942,10 @@ void setup() {
   ntfy.begin();
   alerts.begin(alertInputs(), Watchdog::lastResetReason(), ntfy);
 
+  // The dashboard needs Wi-Fi's network stack, which wifi.begin() has started -
+  // unless there's no secrets.h, in which case there's no network to serve on.
+  if (wifi.state() != WifiLink::State::Off) dashboard.begin();
+
   // Start the watchdog LAST, so the slow start-up above can't trip it.
   Watchdog::begin(WATCHDOG_TIMEOUT_S);
 }
@@ -945,4 +992,5 @@ void loop() {
   // 5. Connections: last, and never in charge of anything above.
   wifi.update();         // joins, re-joins after a drop-out, starts biltong.local and the clock
   alerts.update(alertInputs(), ntfy);   // queues a phone message when something changes
+  handleDashboard();                    // once a second: fresh readings for the web page
 }

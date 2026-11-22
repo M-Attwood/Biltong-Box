@@ -8,16 +8,6 @@ using Phase    = Batch::Phase;
 using Priority = Ntfy::Priority;
 
 namespace {
-// What each fault means, and what the box did about it.
-const char* faultText(uint8_t code) {
-  switch (code) {
-    case FAULT_TEMP_SENSOR: return "the temperature/humidity sensor isn't answering. Heater off, fan on a steady breeze";
-    case FAULT_FAN_STALL:   return "the fan isn't spinning. Heater off; the box keeps trying to restart the fan";
-    case FAULT_OVER_TEMP:   return "the air reached 35 °C. Heater off until it cools below 33 °C";
-    default:                return "unknown fault";
-  }
-}
-
 // "23.4 % lost" or "weight unknown", for the message bodies.
 void lossText(char* buf, size_t size, const AlertInputs& in) {
   if (isnan(in.lossPct)) snprintf(buf, size, "weight unknown");
@@ -118,7 +108,7 @@ void PhoneAlerts::checkFault(const AlertInputs& in, Ntfy& ntfy) {
   char body[200];
   if (fault != 0) {
     snprintf(title, sizeof(title), "Biltong FAULT %u", fault);
-    snprintf(body, sizeof(body), "%s. The batch waits until it's fixed.", faultText(fault));
+    snprintf(body, sizeof(body), "%s. The batch waits until it's fixed.", faultDescription(fault));
     ntfy.send(title, body, Priority::Urgent, "rotating_light");
   } else {
     snprintf(title, sizeof(title), "Biltong fault %u cleared", lastFault_);

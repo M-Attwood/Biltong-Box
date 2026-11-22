@@ -38,6 +38,7 @@ class BatchLog {
 public:
   void begin();
   void update(const Batch& batch, const LogValues& values);   // call every loop()
+  uint16_t batchNo() const { return batchNo_; }   // the current/last file: /batch_0003.csv (0 = none yet)
 
   // Serial Monitor helpers.
   void listFiles();
