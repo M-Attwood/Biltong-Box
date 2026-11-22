@@ -215,10 +215,11 @@ void handleStartFlow() {
   }
   startFlow = StartFlow::Off;
   batch.start();
-  batch.setStartWeight(g);                  // saved straight away (BatchStore sees it change)
+  const float tempC = climate.temperatureC();   // for the scale's temperature correction (progress.h)
+  batch.setStartWeight(g, tempC);               // saved straight away (BatchStore sees it change)
   const float goal = PROFILE_LOSS[profileIndex(batch.profile())];
-  Serial.printf("START: start weight %.0f g. Goal %.0f %% lost = done at about %.0f g\n",
-                g, goal, g * (1.0f - goal / 100.0f));
+  Serial.printf("START: start weight %.0f g at %.1f C. Goal %.0f %% lost = done at about %.0f g\n",
+                g, tempC, goal, g * (1.0f - goal / 100.0f));
 }
 
 // ---------- Auto / manual / test ----------
@@ -828,7 +829,7 @@ void loop() {
   handleFaults();
   batch.update();
   handleStartFlow();               // the two-press start: zero, then the start weight
-  progress.update(batch, scale);   // may move the batch on to the next phase
+  progress.update(batch, scale, climate.temperatureC());   // may move the batch on to the next phase
   handleModeTimeout();   // MANUAL -> AUTO if forgotten during a batch
 
   // 3. Outputs

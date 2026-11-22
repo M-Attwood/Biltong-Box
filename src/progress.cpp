@@ -36,7 +36,8 @@ float median(const float* values, uint8_t n) {
 }
 }  // namespace
 
-void Progress::update(Batch& batch, const Scale& scale) {
+void Progress::update(Batch& batch, const Scale& scale, float tempC) {
+  if (!isnan(tempC)) tempC_ = tempC;          // keep the last good one through a sensor hiccup
   const Phase shown = batch.displayPhase();   // the drying phase, even under PAUSED / FAULT
   if (shown == Phase::Done) {                 // finished: keep the final numbers on show,
     noWeight_.reset();                        // but the "finishing on time" alert is over
@@ -100,8 +101,14 @@ void Progress::takeWeightSample(Batch& batch, const Scale& scale, uint32_t t) {
   if (t - lastSampleT_ < WEIGHT_SAMPLE_MS) return;   // not time for the next sample
   lastSampleT_ = t;
 
-  const float g = scale.grams();   // NAN if missing / not calibrated
-  if (isnan(g)) return;
+  const float raw = scale.grams();   // NAN if missing / not calibrated
+  if (isnan(raw)) return;
+
+  // Temperature correction. Warmer than at the start weight -> the scale reads
+  // SCALE_TEMP_G_PER_C x dT grams more (it's negative: less), so take that off.
+  // Temperature unknown -> no correction.
+  const float dT = tempDiffC(batch);
+  const float g  = isnan(dT) ? raw : raw - SCALE_TEMP_G_PER_C * dT;
 
   secs_[nSecs_++] = g;
   if (nSecs_ < WEIGHT_SAMPLES) return;
@@ -141,7 +148,7 @@ void Progress::onMinuteWeight(Batch& batch, float grams, uint32_t t) {
   // % lost from the decision value: the median of the accepted minutes.
   const float decision = median(mins_, nMins_);
   lossPct_ = (start - decision) / start * 100.0f;
-  updateIntegrity(start);
+  updateIntegrity(start, tempDiffC(batch));
 
   // Has this phase's goal been reached? It must stay reached for
   // WEIGHT_CONFIRM_MS before goalReached_ switches on. (A NAN goal - Drying 1 -
@@ -158,10 +165,14 @@ void Progress::accept(float grams, uint32_t t) {
   lastAccepted_ = grams;
 }
 
+float Progress::tempDiffC(const Batch& batch) const {
+  return tempC_ - batch.startTempC();   // NAN if either is unknown (NAN - anything = NAN)
+}
+
 // Integrity: +- grams from each thing we can measure, combined as the square
 // root of the sum of their squares (independent errors add like that), then
 // turned into points of % lost.
-void Progress::updateIntegrity(float startG) {
+void Progress::updateIntegrity(float startG, float tempDiffC) {
   // Noise: fit a straight line through the accepted minutes (drying is smooth
   // and slow over 15 minutes), then the RMS of how far they sit off it.
   noiseG_ = NAN;
@@ -201,7 +212,10 @@ void Progress::updateIntegrity(float startG) {
   }
 
   const float startTerm = SCALE_STILL_TOL_G / 2.0f;   // the start reading was still to within +-this
-  const float sumSq     = startTerm * startTerm + noiseG_ * noiseG_ + jumpsSq_ + implausibleG_ * implausibleG_;
+  // The temperature correction is only as good as SCALE_TEMP_G_PER_C: +- this many grams.
+  const float tempTerm  = isnan(tempDiffC) ? 0.0f : fabsf(tempDiffC) * SCALE_TEMP_UNCERT_G_PER_C;
+  const float sumSq     = startTerm * startTerm + noiseG_ * noiseG_ + jumpsSq_ + implausibleG_ * implausibleG_
+                        + tempTerm * tempTerm;
   integrityPts_ = sqrtf(sumSq) / startG * 100.0f;
   grade_ = integrityPts_ <= INTEGRITY_GOOD_PT ? 'G' : integrityPts_ <= INTEGRITY_FAIR_PT ? 'F' : 'P';
 }

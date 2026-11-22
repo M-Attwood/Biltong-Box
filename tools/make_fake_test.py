@@ -34,6 +34,10 @@ TRUE = BoxModel(b=P_MAX / 100.0 / C_AIR, g0=UA_WALLS / C_AIR, gf=UA_PER_FAN_PCT 
 # with a 5-minute pad warm-up lag (the data says "several minutes"; 300 s is mid-range).
 REAL_LIKE = BoxModel(b=2.60e-4, g0=4.16e-3, gf=1.07e-4, h=8.38e-3, c=3.82e-3, tau_p=300.0)
 BOXES = {"paper": TRUE, "real": REAL_LIKE}
+# The empty scale: reads less when warmer (the 2026-11-20 quick test: -5.1 g per C,
+# no lag), plus a slow creep. analyse_test.py should find these again.
+SCALE_G_PER_C = -5.1
+SCALE_CREEP_G_H = -0.5
 
 # The same scripts as src/test_run.cpp: (name, minutes, kind, level, fan %).
 # kind: "share" = heat at level x the cap, "pct" = heat at exactly level %, "aim" = the PI holds base + level x reach
@@ -123,7 +127,8 @@ def make(program, script, cap, kp, ti_s, lift_at_100, power_cut_h=None, usb_peek
             t_log += int(DT)
 
             ta = x[box.air] + rng.normal(0, 0.006)                         # 10 x 1 s averages of a 0.02 C-noise sensor
-            grams = 412.0 + 2.5 * (ta - 22.0) + rng.normal(0, 0.4)   # empty rack, 2.5 g per C of drift
+            grams = (412.0 + SCALE_G_PER_C * (x[box.air] - 22.0)             # empty rack: drifts with the air...
+                     + SCALE_CREEP_G_H * t_real / 3600.0 + rng.normal(0, 0.4))  # ...and creeps a little
             if i == 0 and k >= (minutes - min(10, minutes // 2)) * 60 / DT:   # same window as the firmware
                 base_samples.append(ta)
             lines.append(f"{t_log},{i + 1},{heat_cmd},{applied},{fan},{rpm},"   # fan_pct = what it ASKED for
@@ -162,7 +167,7 @@ def main():
     lo, hi = box.time_constants(20)
     print(f"TRUE '{a.box}' fake box: lift at 100 % heat, fan 20 % = {box.lift(100, 20):.2f} C; "
           f"at fan 50 % = {box.lift(100, 50):.2f} C; pad lag {box.tau_p:.0f} s; time constants {lo:.0f} s "
-          f"and {hi / 60:.1f} min; load-cell drift 2.5 g/C")
+          f"and {hi / 60:.1f} min; load-cell drift {SCALE_G_PER_C:+.1f} g/C, creep {SCALE_CREEP_G_H:+.1f} g/h")
 
 
 if __name__ == "__main__":

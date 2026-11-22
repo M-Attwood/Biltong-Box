@@ -43,7 +43,8 @@ void Batch::start() {
   Serial.printf("START - profile %s\n", PROFILE_NAME[profileIndex(profile_)]);
   phaseMs_      = 0;
   batchMs_      = 0;
-  startWeightG_ = NAN;   // Progress weighs the meat once the rack has settled
+  startWeightG_ = NAN;   // the two-press start sets it (main.cpp), straight after start()
+  startTempC_   = NAN;
   enter(Phase::Drying1);
 }
 
@@ -52,6 +53,7 @@ void Batch::stop() {
   faultCode_    = 0;
   phaseMs_      = 0;
   startWeightG_ = NAN;
+  startTempC_   = NAN;
   enter(Phase::Ready);
 }
 
@@ -121,7 +123,7 @@ const char* Batch::phaseName(Phase p) {
 
 Batch::Snapshot Batch::snapshot() const {
   // displayPhase() turns PAUSED / FAULT into the drying phase underneath.
-  return Snapshot{ displayPhase(), profile_, phaseMs_, batchMs_, startWeightG_ };
+  return Snapshot{ displayPhase(), profile_, phaseMs_, batchMs_, startWeightG_, startTempC_ };
 }
 
 void Batch::restore(const Snapshot& s) {
@@ -138,10 +140,11 @@ void Batch::restore(const Snapshot& s) {
   phaseMs_      = s.phaseMs;
   batchMs_      = s.batchMs;
   startWeightG_ = s.startWeightG;
+  startTempC_   = s.startTempC;
   lastUpdate_   = millis();   // don't count the time the power was off
   Serial.printf("Batch: RESUMED after restart - %s, profile %s, %.1f s into the phase\n",
                 phaseName(phase_), PROFILE_NAME[profileIndex(profile_)], phaseMs_ / 1000.0);
-  if (!isnan(startWeightG_)) Serial.printf("Batch: start weight %.0f g\n", startWeightG_);
+  if (!isnan(startWeightG_)) Serial.printf("Batch: start weight %.0f g at %.1f C\n", startWeightG_, startTempC_);
 }
 
 // ---------- Internal ----------

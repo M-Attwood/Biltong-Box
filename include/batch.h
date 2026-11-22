@@ -35,7 +35,8 @@ public:
   void clearFault();          // FAULT -> the phase it was in
   void advance();             // drying phase -> the next one (Finishing -> DONE). Progress calls it
 
-  void setStartWeight(float grams) { startWeightG_ = grams; }   // saved with the batch
+  // The start weight and the box air temperature when it was taken (saved with the batch).
+  void setStartWeight(float grams, float tempC) { startWeightG_ = grams; startTempC_ = tempC; }
   void setSpeed(uint16_t times)    { speed_ = times; }          // bench speed-up, 1 = real time
 
   // Read-only views for the rest of the program (LEDs, later the dashboard).
@@ -45,7 +46,8 @@ public:
   uint8_t  faultCode() const    { return faultCode_; }
   uint32_t phaseMs() const      { return phaseMs_; }
   uint32_t batchMs() const      { return batchMs_; }
-  float    startWeightG() const { return startWeightG_; }   // NAN until Progress has taken it
+  float    startWeightG() const { return startWeightG_; }   // NAN = no start weight (this batch runs on time)
+  float    startTempC() const   { return startTempC_; }     // NAN = not known (no temperature correction)
   uint16_t speed() const        { return speed_; }
 
   static const char* phaseName(Phase p);
@@ -60,6 +62,7 @@ public:
     uint32_t phaseMs;        // time already spent in that phase
     uint32_t batchMs;        // time since START (pauses included, power-off time not)
     float    startWeightG;   // the meat's weight at the start (NAN = not taken)
+    float    startTempC;     // the box air temperature at that moment (NAN = not known)
   };
   Snapshot snapshot() const;
   void     restore(const Snapshot& s);   // call once, after begin(), with what was saved
@@ -76,5 +79,6 @@ private:
   uint32_t batchMs_    = 0;   // the batch clock: time since START, keeps running while paused
   uint32_t lastUpdate_ = 0;
   float    startWeightG_ = NAN;
+  float    startTempC_   = NAN;
   uint16_t speed_        = 1;
 };

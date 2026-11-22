@@ -117,6 +117,13 @@ constexpr uint32_t WEIGHT_JUMP_ALERT_MS    = 60UL * 60UL * 1000UL;  // the WEIGH
 // outside that is the scale (creep, slipping), and it's counted against integrity.
 constexpr float    DRY_RATE_MAX_PCT_H      = 2.5f;                  // % of the start weight per hour, at most
 constexpr float    DRY_RISE_MAX_PCT_H      = 0.05f;                 // a rise smaller than this is just noise
+// Temperature: the scale reads LESS when it's warmer. The 2026-11-20 quick
+// test (empty rack) measured -5.1 g per C of box air, with no lag behind the
+// air, and the weight came back as it cooled. Weight progress takes that back
+// out: grams - SCALE_TEMP_G_PER_C x (air now - air at the start weight).
+// The tune test measures it over a bigger swing: analyse_test.py prints both lines.
+constexpr float    SCALE_TEMP_G_PER_C        = -5.0f;
+constexpr float    SCALE_TEMP_UNCERT_G_PER_C = 1.0f;                // +- how sure we are of it (for integrity)
 // Integrity grades: +- points of % lost (progress.h)
 constexpr float    INTEGRITY_GOOD_PT       = 0.5f;                  // GOOD up to +-0.5 point (+-12 g on 2.5 kg)
 constexpr float    INTEGRITY_FAIR_PT       = 1.5f;                  // FAIR up to +-1.5, POOR beyond

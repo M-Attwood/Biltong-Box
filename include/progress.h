@@ -5,7 +5,9 @@
 //      the rack empty, then the meat hung, each once the reading is still) and
 //      handed over with the batch (saved, power-cut safe).
 //   2. Every minute: the MEDIAN of that minute's 60 one-second readings. A
-//      bump or a hand on the rack for 20 s doesn't move a median.
+//      bump or a hand on the rack for 20 s doesn't move a median. Each reading
+//      is first corrected for temperature: the scale reads ~5 g less per C
+//      warmer than at the start weight (SCALE_TEMP_G_PER_C), so that's added back.
 //   3. Jumps: a minute-to-minute step bigger than drying could ever do is held
 //      back. Gone again within 5 minutes -> ignored. Still there -> believed
 //      (a strip fell? the rack moved?), counted against integrity, and the
@@ -14,9 +16,10 @@
 //      = (start - that) / start.
 //   5. Integrity: +- points of % lost, from what can be MEASURED - the start
 //      reading's spread, how much the last 15 minutes scatter around their
-//      straight-line trend, every jump believed, and any drift drying can't
-//      explain (the trend RISING, or falling faster than meat can dry), added
-//      up over the batch. Graded GOOD / FAIR / POOR. What it can't see: a slow
+//      straight-line trend, every jump believed, any drift drying can't
+//      explain (the trend RISING, or falling faster than meat can dry, added
+//      up over the batch), and how far off the temperature correction could be
+//      (degrees from the start x SCALE_TEMP_UNCERT_G_PER_C). Graded GOOD / FAIR / POOR. What it can't see: a slow
 //      creep hidden inside a believable drying rate - the end-of-batch zero
 //      check measures that afterwards.
 //   6. The rules (recipe.h): Drying 1 by time; Drying 2 and Finishing by
@@ -39,7 +42,8 @@
 
 class Progress {
 public:
-  void update(Batch& batch, const Scale& scale);   // call every loop(), after batch.update()
+  // Call every loop(), after batch.update(). tempC = box air now (NAN if the sensor is missing).
+  void update(Batch& batch, const Scale& scale, float tempC);
 
   float    lossPct() const      { return lossPct_; }      // % of the start weight lost (NAN = unknown)
   bool     byWeight() const     { return byWeight_; }     // true = weight rules, false = time rules right now
@@ -52,7 +56,8 @@ private:
   void takeWeightSample(Batch& batch, const Scale& scale, uint32_t t);
   void onMinuteWeight(Batch& batch, float grams, uint32_t t);
   void accept(float grams, uint32_t t);
-  void updateIntegrity(float startG);
+  float tempDiffC(const Batch& batch) const;   // box air now - at the start weight (NAN = unknown)
+  void updateIntegrity(float startG, float tempDiffC);
   void checkPhaseEnd(Batch& batch);
   void moveOn(Batch& batch, const char* why);
 
@@ -60,6 +65,7 @@ private:
   bool         prevScaleOk_ = false;
   uint32_t     settleUntil_ = 0;    // batch-clock ms; weight is ignored until then
   uint32_t     lastSampleT_ = 0;
+  float        tempC_       = NAN;  // box air, the last good reading
 
   // This minute's one-second readings, for its median.
   float   secs_[WEIGHT_SAMPLES];

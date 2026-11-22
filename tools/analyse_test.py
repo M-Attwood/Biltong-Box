@@ -115,6 +115,50 @@ def find_step(d, name, default=None):
     return next((s for s, n in step_names(d).items() if n == name), default)
 
 
+# ---------- The scale's temperature drift ----------
+
+SCALE_LAGS_MIN = [0, 1, 2, 3, 5, 8, 12, 20]   # how late the load cell might warm, compared with the air
+
+
+def smooth(t, x, tau_s):
+    """x passed through a first-order lag of tau_s seconds; restarts after a gap in the log."""
+    y = x.copy()
+    for i in range(1, len(x)):
+        dt = t[i] - t[i - 1]
+        if tau_s > 0 and dt <= 60:
+            y[i] = y[i - 1] + (x[i] - y[i - 1]) * (1.0 - math.exp(-dt / tau_s))
+    return y
+
+
+def fit_scale_temp(d):
+    """How the EMPTY scale's reading moves with the box air: weight = a + k*T + creep*time.
+    Tries a few lags (the cell may warm later than the air) and keeps the shortest one
+    that fits about as well as any. Returns None if there's too little data, else
+    (k in g per C, k's standard error, creep in g/h, lag in min, temperature swing in C)."""
+    m = ~np.isnan(d["weight_g"]) & ~np.isnan(d["temp_c"])
+    if m.sum() < 60:
+        return None
+    t, T, w = d["t_s"][m], d["temp_c"][m], d["weight_g"][m]
+    best = None
+    for lag in SCALE_LAGS_MIN:
+        Tf = smooth(t, T, lag * 60.0)
+        X = np.column_stack([np.ones(len(w)), Tf - Tf[0], t / 3600.0])
+        coef, *_ = np.linalg.lstsq(X, w, rcond=None)
+        r = w - X @ coef
+        rms = float(np.sqrt(np.mean(r ** 2)))
+        if best is None or rms < best[0] - 0.02:   # a longer lag has to fit clearly better
+            cov = np.linalg.inv(X.T @ X) * float(np.sum(r ** 2)) / max(1, len(w) - 3)
+            best = (rms, float(coef[1]), float(math.sqrt(cov[1, 1])), float(coef[2]), lag)
+    _, k, se, creep, lag = best
+    return k, se, creep, lag, float(np.max(T) - np.min(T))
+
+
+def scale_temp_uncertainty(k, se):
+    """The +- to put in config.h: never below 0.5 g/C or 10 % of k (the fit only
+    sees one test), or 3 standard errors if the data was noisy."""
+    return max(0.5, 0.1 * abs(k), 3.0 * se)
+
+
 # ---------- TUNE test ----------
 
 def fit_tune(d, room_a, t_a, room_b, t_b):
@@ -288,13 +332,22 @@ def analyse_tune(meta, d, args, out_base):
             f"({'linear enough' if abs(bias) < 0.15 else 'NOT linear - gains may need to differ by phase'})")
 
     # Load-cell drift with temperature (the rack is empty during the test).
-    w = d["weight_g"]
-    wm = valid & ~np.isnan(w)
-    if wm.sum() > 100:
-        X = np.column_stack([np.ones(wm.sum()), d["temp_c"][wm], d["t_s"][wm] / 3600.0])
-        coef, *_ = np.linalg.lstsq(X, w[wm], rcond=None)
-        say(f"  Load cell: {coef[1]:+.1f} g per C of box temperature "
-            f"({coef[1] * 10 / 2500 * 100:+.2f} % of a 2.5 kg batch per 10 C), creep {coef[2]:+.2f} g/h")
+    scale_lines = []
+    fit = fit_scale_temp(d)
+    if fit is None:
+        say("  Load cell: no weights in the log - the scale's temperature drift wasn't measured")
+    else:
+        k_g, se, creep, lag, swing = fit
+        say(f"  Load cell: {k_g:+.1f} g per C of box air (+-{se:.2f}), creep {creep:+.2f} g/h, "
+            f"over a {swing:.1f} C swing ({k_g * 10 / 2500 * 100:+.2f} % of a 2.5 kg batch per 10 C)")
+        if lag >= 2:
+            say(f"  NOTE: the scale follows the air about {lag} min late. The firmware assumes no lag "
+                f"(the quick test showed none): tell Claude.")
+        if swing >= 2.0:
+            scale_lines = [f"  constexpr float    SCALE_TEMP_G_PER_C        = {k_g:.1f}f;",
+                           f"  constexpr float    SCALE_TEMP_UNCERT_G_PER_C = {scale_temp_uncertainty(k_g, se):.1f}f;"]
+        else:
+            say("  (the temperature only moved a little: too small to measure it well - keep the current value)")
 
     say()
     say(f"TUNING (simulated check test at a {cap} % cap):")
@@ -318,16 +371,22 @@ def analyse_tune(meta, d, args, out_base):
             f"worst-case Ms {r['ms']:.2f} ({'safe' if r['ms'] <= MS_LIMIT else 'TOO TWITCHY'})")
 
     describe("Now        ", now)
+    paste = []
     if pick is None:
         say("  No pair on the grid met the overshoot limit - check the plot; keep the current gains.")
     else:
         describe("Recommended", pick)
+        paste += [f"  constexpr float    HEATER_KP          = {pick['kp']:.1f}f;",
+                  f"  constexpr float    HEATER_TI_S        = {pick['ti_min']:g}f * 60.0f;",
+                  f"  constexpr float    BOX_LIFT_AT_100PCT_C = {lift20:.2f}f;"]
+    paste += scale_lines
+    if paste:
         say()
-        say("PASTE INTO include/config.h:")
-        say(f"  constexpr float    HEATER_KP          = {pick['kp']:.1f}f;")
-        say(f"  constexpr float    HEATER_TI_S        = {pick['ti_min']:g}f * 60.0f;")
-        say(f"  constexpr float    BOX_LIFT_AT_100PCT_C = {lift20:.2f}f;")
-        say("Then run the CHECK test to confirm them on the real box.")
+        say("PASTE INTO include/config.h (replace the lines with the same names):")
+        for line in paste:
+            say(line)
+    if pick is not None:
+        say("Then run the CHECK test to confirm the gains on the real box.")
 
     if not args.no_plots:
         plot_heat(d, room, sim, valid, now, pick, aim, out_base)
@@ -597,6 +656,11 @@ def analyse_quick(meta, d, args, out_base):
     w = d["weight_g"][valid & ~np.isnan(d["weight_g"])]
     if len(w) > 20:
         say(f"Scale: {np.mean(w):.1f} g average, noise +-{np.std(np.diff(w)) / math.sqrt(2):.1f} g between rows")
+        fit = fit_scale_temp(d)
+        if fit is not None:
+            k_g, se, creep, lag, swing = fit
+            say(f"Scale vs temperature: {k_g:+.1f} g per C (lag {lag} min) over a {swing:.1f} C swing - "
+                f"rough; the tune test measures it properly")
     else:
         say("Scale: no weights in the log (not calibrated, or unplugged)")
 

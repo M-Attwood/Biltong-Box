@@ -22,7 +22,9 @@ They use two Pythons on your PC:
    ```powershell
    python tools\analyse_test.py ..\test_logs\test_0001.csv
    ```
-   It prints what it found about the box and three lines to paste into `include/config.h`.
+   It prints what it found about the box and the lines to paste into `include/config.h`:
+   three for the heater, and two for how much the scale drifts with temperature
+   (`SCALE_TEMP_…`, measured on the empty rack, so run the tune test with nothing hanging).
    It also saves `_fit.png`, `_tuning.png` and `_summary.txt` next to the CSV.
 4. Paste the lines, build, upload. Then run the **check** test the same way (about 2.75 h) and analyse it:
    it says GOOD, TOO SLOW or TOO TWITCHY.

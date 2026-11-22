@@ -14,7 +14,9 @@ constexpr const char* KEY_BATCH     = "batch";
 //   1 - phase, profile, phaseMs                 (8 bytes)
 //   2 - added batchMs for the batch log clock   (12 bytes)
 //   3 - added startWeightG for weight progress  (16 bytes)
-constexpr uint8_t RECORD_VERSION = 3;
+//   4 - added startTempC for the scale's temperature correction (20 bytes).
+//       A batch saved by older firmware isn't resumed after this update.
+constexpr uint8_t RECORD_VERSION = 4;
 
 struct Record {
   uint8_t  version;
@@ -24,10 +26,11 @@ struct Record {
   uint32_t phaseMs;
   uint32_t batchMs;
   float    startWeightG;   // NAN = not taken yet
+  float    startTempC;     // NAN = not known
 };
-static_assert(sizeof(Record) == 16, "Record layout changed - bump RECORD_VERSION");
+static_assert(sizeof(Record) == 20, "Record layout changed - bump RECORD_VERSION");
 
-// Are two weights "the same" for saving purposes? NAN is never equal to
+// Are two weights (or temperatures) "the same" for saving purposes? NAN is never equal to
 // anything - not even another NAN - so a plain == would say "changed" on every
 // single loop while there's no start weight, and wear the flash out.
 bool sameWeight(float a, float b) {
@@ -54,6 +57,7 @@ bool BatchStore::load(Batch::Snapshot& out) {
   out.phaseMs      = r.phaseMs;
   out.batchMs      = r.batchMs;
   out.startWeightG = r.startWeightG;
+  out.startTempC   = r.startTempC;
   lastSaved_  = out;   // what's in flash right now
   return true;
 }
@@ -62,7 +66,8 @@ void BatchStore::update(const Batch& batch) {
   const Batch::Snapshot now = batch.snapshot();
 
   const bool changed = now.phase != lastSaved_.phase || now.profile != lastSaved_.profile
-                    || !sameWeight(now.startWeightG, lastSaved_.startWeightG);
+                    || !sameWeight(now.startWeightG, lastSaved_.startWeightG)
+                    || !sameWeight(now.startTempC, lastSaved_.startTempC);
   const bool timeDue = Batch::isDrying(now.phase)
                     && (now.phaseMs != lastSaved_.phaseMs || now.batchMs != lastSaved_.batchMs)
                     && millis() - lastSaveMs_ >= SAVE_PERIOD_MS;
@@ -79,6 +84,7 @@ void BatchStore::save(const Batch::Snapshot& s) {
     s.phaseMs,
     s.batchMs,
     s.startWeightG,
+    s.startTempC,
   };
   prefs_.putBytes(KEY_BATCH, &r, sizeof(Record));
   lastSaved_  = s;
