@@ -14,6 +14,7 @@
 
 #pragma once
 #include <Arduino.h>
+#include "config.h"
 #include "profile.h"
 
 class Batch {
@@ -41,6 +42,7 @@ public:
   // The weighing's running totals (progress.cpp). They live here so they're
   // saved with the batch: a power cut mustn't wipe what the weighing has learned.
   struct WeighTotals {
+    float startUncG    = SCALE_STILL_TOL_G / 2.0f;   // +- how sure the start weight is
     float fallCorrG    = 0.0f;   // grams added back: falls faster than meat can dry
     float implausibleG = 0.0f;   // all drift that drying can't explain (for integrity)
     float jumpsSq      = 0.0f;   // sum of the squares of the jumps believed (for integrity)

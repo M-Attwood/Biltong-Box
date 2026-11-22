@@ -135,6 +135,11 @@ constexpr float    START_WEIGHT_MIN_G      = 200.0f;                // less = "r
 // the reading is still and below this share of what the finished meat weighs.
 constexpr float    END_EMPTY_FRAC          = 0.25f;
 constexpr float    END_ZERO_WARN_G         = 20.0f;                 // the empty rack further off than this = SCALE_DRIFT
+// Backups (progress.h): when the weighing can't be trusted, or is too quick or too slow.
+constexpr uint32_t WEIGHT_POOR_ON_MS       = 30UL * 60UL * 1000UL;  // integrity POOR this long -> time rules (WEIGHT_POOR)...
+constexpr uint32_t WEIGHT_POOR_OFF_MS      = 30UL * 60UL * 1000UL;  // ...GOOD/FAIR this long -> weight rules again
+constexpr uint8_t  WEIGHT_FLOOR_PCT        = 50;    // weight can't end Drying 2 / Finishing before this % of their timed hours
+constexpr uint8_t  SLOW_DRYING_PCT         = 150;   // goal still not reached after this % of the timed hours -> SLOW_DRYING
 
 // The two-press start (main.cpp): empty rack -> press -> zero; meat hung ->
 // press -> start weight. Each waits until the reading is STILL: its last
@@ -142,6 +147,8 @@ constexpr float    END_ZERO_WARN_G         = 20.0f;                 // the empty
 constexpr uint32_t SCALE_STILL_BLOCK_MS    = 20000;
 constexpr uint8_t  SCALE_STILL_BLOCKS      = 3;
 constexpr float    SCALE_STILL_TOL_G       = 2.0f;
+constexpr uint32_t START_STILL_TIMEOUT_MS  = 5UL * 60UL * 1000UL;   // not still after this (a creeping mount)? offer
+                                                                    // short = use it anyway, long = start on time
 constexpr uint32_t NO_WEIGHT_ON_MS         = 2UL * 60UL * 1000UL;   // NO_WEIGHT alert: raised after 2 min without usable weight...
 constexpr uint32_t NO_WEIGHT_OFF_MS        = 2UL * 60UL * 1000UL;   // ...cleared after 2 min with it again
 

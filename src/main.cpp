@@ -161,14 +161,59 @@ const char* modeName() {
 //                         HANG   "hang the meat, then press"
 //                           | short press
 //                         WEIGHING (waits until still) -> start weight -> DRYING 1
-//   A long press at any point cancels. No usable scale -> starts straight away, on time.
+//   A long press cancels. No usable scale -> starts straight away, on time.
+//   Not still after START_STILL_TIMEOUT_MS (a creeping mount)? ZEROING / WEIGHING
+//   become ZERO_STUCK / WEIGH_STUCK: it keeps waiting (still = carries on as
+//   normal), but now a short press = use the reading anyway (a start weight
+//   taken like that is less sure - integrity counts its spread) and a long
+//   press = start now, on TIME.
 
-enum class StartFlow : uint8_t { Off, Empty, Zeroing, Hang, Weighing };
+enum class StartFlow : uint8_t { Off, Empty, Zeroing, Hang, Weighing, ZeroStuck, WeighStuck };
 StartFlow     startFlow = StartFlow::Off;
 StillDetector still;
 uint32_t      lastStillSampleMs = 0;
+uint32_t      stillWaitStartMs  = 0;   // when ZEROING / WEIGHING began (millis)
 
 bool scaleUsable() { return scale.status() == Scale::Status::Ok && scale.calibrated(); }
+bool zeroing()     { return startFlow == StartFlow::Zeroing  || startFlow == StartFlow::ZeroStuck; }
+bool weighing()    { return startFlow == StartFlow::Weighing || startFlow == StartFlow::WeighStuck; }
+
+// Start waiting for a still reading (ZEROING or WEIGHING), with a fresh detector.
+void beginStillWait(StartFlow next) {
+  still.reset();
+  stillWaitStartMs = millis();
+  startFlow        = next;
+}
+
+void startOnTime() {
+  startFlow = StartFlow::Off;
+  Serial.println("START: starting now, without a start weight - this batch will finish on TIME");
+  batch.start();
+}
+
+// The empty rack's reading becomes the new zero.
+void finishZeroing(float g) {
+  scale.shiftZero(g);
+  Serial.printf("START: zeroed (the empty rack read %+.1f g by the old zero). Hang the meat, then a SHORT press\n", g);
+  startFlow = StartFlow::Hang;
+}
+
+// The meat's reading becomes the start weight. uncG = +- how sure it is.
+void finishWeighing(float g, float uncG) {
+  if (g < START_WEIGHT_MIN_G) {
+    Serial.printf("START: only %.0f g on the rack - hang the meat, then a SHORT press\n", g);
+    startFlow = StartFlow::Hang;
+    return;
+  }
+  startFlow = StartFlow::Off;
+  batch.start();
+  const float tempC = climate.temperatureC();   // for the scale's temperature correction (progress.h)
+  batch.setStartWeight(g, tempC);               // saved straight away (BatchStore sees it change)
+  batch.weighTotals().startUncG = uncG;         // integrity starts from this
+  const float goal = PROFILE_LOSS[profileIndex(batch.profile())];
+  Serial.printf("START: start weight %.0f g (+-%.1f) at %.1f C. Goal %.0f %% lost = done at about %.0f g\n",
+                g, uncG, tempC, goal, g * (1.0f - goal / 100.0f));
+}
 
 void beginStartFlow() {
   if (!scaleUsable()) {
@@ -191,35 +236,28 @@ void handleStartFlow() {
     startFlow = StartFlow::Off;
     return;
   }
-  if (startFlow != StartFlow::Zeroing && startFlow != StartFlow::Weighing) return;   // waiting for a press
+  if (!zeroing() && !weighing()) return;   // waiting for a press
 
   // Feed the still detector once a second; act once the reading is still.
   const uint32_t now = millis();
   if (now - lastStillSampleMs < 1000) return;
   lastStillSampleMs = now;
   still.add(scale.grams(), now);
-  if (!still.still()) return;
 
-  const float g = still.value();
-  if (startFlow == StartFlow::Zeroing) {
-    scale.shiftZero(g);
-    Serial.printf("START: zeroed (the empty rack read %+.1f g by the old zero). Hang the meat, then a SHORT press\n", g);
-    startFlow = StartFlow::Hang;
+  if (still.still()) {
+    if (zeroing()) finishZeroing(still.value());
+    else           finishWeighing(still.value(), SCALE_STILL_TOL_G / 2.0f);
     return;
   }
-  // Weighing.
-  if (g < START_WEIGHT_MIN_G) {
-    Serial.printf("START: only %.0f g on the rack - hang the meat, then a SHORT press\n", g);
-    startFlow = StartFlow::Hang;
-    return;
+
+  // Not still yet. After START_STILL_TIMEOUT_MS, offer a way out (once).
+  const bool stuck = startFlow == StartFlow::ZeroStuck || startFlow == StartFlow::WeighStuck;
+  if (!stuck && now - stillWaitStartMs >= START_STILL_TIMEOUT_MS) {
+    startFlow = zeroing() ? StartFlow::ZeroStuck : StartFlow::WeighStuck;
+    Serial.printf("START: not steady after %lu min - the last minute moved %.1f g (a creeping mount?)\n",
+                  static_cast<unsigned long>(START_STILL_TIMEOUT_MS / 60000UL), still.spread());
+    Serial.println("START: still waiting. SHORT press = use the reading anyway, LONG press = start on TIME");
   }
-  startFlow = StartFlow::Off;
-  batch.start();
-  const float tempC = climate.temperatureC();   // for the scale's temperature correction (progress.h)
-  batch.setStartWeight(g, tempC);               // saved straight away (BatchStore sees it change)
-  const float goal = PROFILE_LOSS[profileIndex(batch.profile())];
-  Serial.printf("START: start weight %.0f g at %.1f C. Goal %.0f %% lost = done at about %.0f g\n",
-                g, tempC, goal, g * (1.0f - goal / 100.0f));
 }
 
 // ---------- Auto / manual / test ----------
@@ -358,18 +396,30 @@ void handleButton() {
   }
 
   // 4. The two-press start is under way: short = next step, long = cancel.
+  //    Stuck (never still): short = use the reading anyway, long = start on time.
   if (startFlow != StartFlow::Off) {
+    const bool stuck = startFlow == StartFlow::ZeroStuck || startFlow == StartFlow::WeighStuck;
     if (!shortPress) {
-      startFlow = StartFlow::Off;
-      Serial.println("START: cancelled");
+      if (stuck) {
+        startOnTime();
+      } else {
+        startFlow = StartFlow::Off;
+        Serial.println("START: cancelled");
+      }
     } else if (startFlow == StartFlow::Empty) {
-      still.reset();
-      startFlow = StartFlow::Zeroing;
+      beginStillWait(StartFlow::Zeroing);
       Serial.println("START: zeroing - keep the rack still...");
     } else if (startFlow == StartFlow::Hang) {
-      still.reset();
-      startFlow = StartFlow::Weighing;
+      beginStillWait(StartFlow::Weighing);
       Serial.println("START: weighing - close the door, keep it still...");
+    } else if (startFlow == StartFlow::ZeroStuck) {
+      Serial.println("START: using the zero anyway");
+      finishZeroing(still.value());
+    } else if (startFlow == StartFlow::WeighStuck) {
+      // Less sure than a still reading: +- half of how far the last minute moved.
+      const float uncG = max(SCALE_STILL_TOL_G, still.spread()) / 2.0f;
+      Serial.println("START: using the start weight anyway");
+      finishWeighing(still.value(), uncG);
     }
     display.showMain();
     return;

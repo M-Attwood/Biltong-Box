@@ -305,11 +305,19 @@ void Display::drawTest(const DisplayData& d) {
 // The two-press start: what to do, the live weight, and how still it is.
 void Display::drawStartFlow(const DisplayData& d) {
   char buf[12];
-  const bool waiting = (d.startFlow == 2 || d.startFlow == 4);   // zeroing / weighing
+  // 1 empty?, 2 zeroing, 3 hang?, 4 weighing, 5 zeroing stuck, 6 weighing stuck
+  const bool stuck   = (d.startFlow == 5 || d.startFlow == 6);   // not still after 5 min
+  const bool waiting = (d.startFlow == 2 || d.startFlow == 4 || stuck);
+  const bool zero    = (d.startFlow <= 2 || d.startFlow == 5);
 
-  text(d.startFlow <= 2 ? "ZERO" : "WEIGH");
+  text(zero ? "ZERO" : "WEIGH");
   rule();
-  if (waiting) {
+  if (stuck) {
+    text("not");
+    text("still");
+    text("yet");
+    gap(8);
+  } else if (waiting) {
     text("keep");
     text("still");
     text("...");
@@ -338,8 +346,15 @@ void Display::drawStartFlow(const DisplayData& d) {
     text(buf);
   }
   rule();
-  text("long:");
-  text("cancel");
+  if (stuck) {
+    text("short:");
+    text("use it");
+    text("long:");
+    text("timed");
+  } else {
+    text("long:");
+    text("cancel");
+  }
 }
 
 // DONE: the final % lost, then the end-of-batch zero check - a hint to unload

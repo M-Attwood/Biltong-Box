@@ -46,6 +46,12 @@
 //      = shown + that / start. Strips come off one at a time, so each new still
 //      reading replaces the last - the final one is the empty rack. Each goes
 //      in the batch log; further off than END_ZERO_WARN_G -> SCALE_DRIFT.
+//  11. Backups. Integrity POOR for 30 min -> the time rules take over
+//      (WEIGHT_POOR) until it's been GOOD or FAIR for 30 min; and a POOR (or
+//      not-yet-known) grade never counts towards a weight goal. A time floor:
+//      weight can't end Drying 2 / Finishing before WEIGHT_FLOOR_PCT of their
+//      timed hours. Still short of the goal after SLOW_DRYING_PCT of them ->
+//      SLOW_DRYING (it keeps drying: check the meat and the scale).
 //
 // Everything runs on the BATCH clock, so the bench speed-up ('s') speeds it up too.
 
@@ -128,6 +134,11 @@ private:
   float    realLossPct_     = NAN;
   char     logNote_[64];
   bool     logNotePending_  = false;
+
+  // Backups (item 11).
+  SlowFlag poor_{ WEIGHT_POOR_ON_MS, WEIGHT_POOR_OFF_MS };   // integrity POOR long enough -> time rules
+  bool     slowDrying_ = false;   // SLOW_DRYING
+  bool     floorNoted_ = false;   // "goal reached, waiting for the time floor" said once this phase
 
   // The NO_WEIGHT alert: drying without usable weight (batch clock).
   SlowFlag noWeight_{ NO_WEIGHT_ON_MS, NO_WEIGHT_OFF_MS };

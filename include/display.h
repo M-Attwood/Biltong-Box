@@ -65,7 +65,8 @@ struct DisplayData {
   uint16_t        testMinLeft;
   float           testAimC;        // NAN in open-loop steps
 
-  // The two-press start (main.cpp): 0 off, 1 empty?, 2 zeroing, 3 hang?, 4 weighing.
+  // The two-press start (main.cpp): 0 off, 1 empty?, 2 zeroing, 3 hang?, 4 weighing,
+  // 5 zeroing / 6 weighing but not still after 5 min.
   uint8_t         startFlow;
   float           stillSpread;     // how far apart the last 3 x 20-s averages are (NAN = not yet)
 

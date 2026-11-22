@@ -12,7 +12,9 @@ constexpr uint32_t HOUR_MS         = 60UL * 60UL * 1000UL;
 constexpr uint32_t MINUTE_MS       = 60UL * 1000UL;
 constexpr uint8_t  NO_WEIGHT_INDEX = 5;   // WARN_NO_WEIGHT = bit 5 -> its name/text in warnings.h
 constexpr uint8_t  JUMP_INDEX      = 6;   // WARN_WEIGHT_JUMP = bit 6
+constexpr uint8_t  POOR_INDEX      = 7;   // WARN_WEIGHT_POOR = bit 7
 constexpr uint8_t  SCALE_DRIFT_INDEX = 8; // WARN_SCALE_DRIFT = bit 8
+constexpr uint8_t  SLOW_INDEX      = 9;   // WARN_SLOW_DRYING = bit 9
 
 // This phase's weight-loss goal, in % of the start weight.
 // NAN = this phase isn't ended by weight (Drying 1 is ended by time).
@@ -43,6 +45,8 @@ void Progress::update(Batch& batch, const Scale& scale, float tempC) {
   if (shown == Phase::Done) {                 // finished: keep the final numbers on show,
     noWeight_.reset();                        // but the "finishing on time" alert is over
     jumpAlert_ = false;
+    poor_.reset();
+    slowDrying_ = false;
     checkEndZero(batch, scale);               // and weigh the empty rack once it's unloaded
     return;
   }
@@ -71,12 +75,13 @@ void Progress::update(Batch& batch, const Scale& scale, float tempC) {
   if (!Batch::isDrying(phase)) return;
 
   // Weight rules need a start weight AND a working, calibrated scale. Otherwise: time.
-  const bool scaleUsable = scaleOk && scale.calibrated();
-  byWeight_ = !isnan(batch.startWeightG()) && scaleUsable;
+  const bool scaleUsable  = scaleOk && scale.calibrated();
+  const bool weightUsable = !isnan(batch.startWeightG()) && scaleUsable;
+  byWeight_ = weightUsable && !poor_.on();   // weighing POOR for 30 min: time rules until it recovers
 
   // NO_WEIGHT: this batch is running on time (the start flow had no usable
   // scale, or the scale has gone missing since).
-  updateNoWeight(!byWeight_, t);
+  updateNoWeight(!weightUsable, t);
   jumpAlert_ = t < jumpAlertUntil_;
 
   takeWeightSample(batch, scale, t);
@@ -93,6 +98,8 @@ uint16_t Progress::warnings() const {
   uint16_t w = 0;
   if (noWeight_.on()) w |= WARN_NO_WEIGHT;
   if (jumpAlert_)     w |= WARN_WEIGHT_JUMP;
+  if (poor_.on())     w |= WARN_WEIGHT_POOR;
+  if (slowDrying_)    w |= WARN_SLOW_DRYING;
   if (fabsf(endZeroG_) > END_ZERO_WARN_G) w |= WARN_SCALE_DRIFT;   // NAN (not checked): false
   return w;
 }
@@ -209,10 +216,19 @@ void Progress::onMinuteWeight(Batch& batch, float grams, uint32_t t) {
   lossPct_ = (start - decision) / start * 100.0f;
   updateIntegrity(batch, start, tempDiffC(batch));
 
+  // Backup: integrity POOR for WEIGHT_POOR_ON_MS -> time rules (update() makes
+  // byWeight_ false); GOOD or FAIR for WEIGHT_POOR_OFF_MS -> weight rules again.
+  if (poor_.update(grade_ == 'P', t)) {
+    if (poor_.on()) Serial.printf("WARNING: %s - %s\n", WARN_NAME[POOR_INDEX], WARN_TEXT[POOR_INDEX]);
+    else            Serial.printf("Warning over: %s - weight rules again\n", WARN_NAME[POOR_INDEX]);
+  }
+
   // Has this phase's goal been reached? It must stay reached for
-  // WEIGHT_CONFIRM_MS before goalReached_ switches on. (A NAN goal - Drying 1 -
-  // makes the comparison false, so it never switches on.)
-  goalReached_.update(lossPct_ >= phaseGoalPct(batch.phase(), batch.profile()), t);
+  // WEIGHT_CONFIRM_MS before goalReached_ switches on, and only counts while
+  // the weighing is trusted (GOOD or FAIR - not POOR, not '-' not yet known).
+  // (A NAN goal - Drying 1 - makes the comparison false, so it never switches on.)
+  const bool trusted = grade_ == 'G' || grade_ == 'F';
+  goalReached_.update(trusted && lossPct_ >= phaseGoalPct(batch.phase(), batch.profile()), t);
 }
 
 // Add a minute value to the ring buffer of the last WEIGHT_TREND_MIN.
@@ -295,7 +311,7 @@ void Progress::updateIntegrity(const Batch& batch, float startG, float tempDiffC
   }
 
   const Batch::WeighTotals& totals = batch.weighTotals();
-  const float startTerm = SCALE_STILL_TOL_G / 2.0f;   // the start reading was still to within +-this
+  const float startTerm = totals.startUncG;           // how sure the start weight was (+- g)
   // The temperature correction is only as good as SCALE_TEMP_G_PER_C: +- this many grams.
   const float tempTerm  = isnan(tempDiffC) ? 0.0f : fabsf(tempDiffC) * SCALE_TEMP_UNCERT_G_PER_C;
   const float sumSq     = startTerm * startTerm + noiseG_ * noiseG_ + totals.jumpsSq
@@ -305,33 +321,51 @@ void Progress::updateIntegrity(const Batch& batch, float startG, float tempDiffC
 }
 
 void Progress::checkPhaseEnd(Batch& batch) {
+  const Phase    phase   = batch.phase();
   const uint8_t  p       = profileIndex(batch.profile());
   const uint32_t phaseMs = batch.phaseMs();
 
-  switch (batch.phase()) {
-    case Phase::Drying1:
-      if (phaseMs >= DRYING1_HOURS * HOUR_MS) moveOn(batch, "surface-drying time is up");
-      break;
-
-    case Phase::Drying2:
-      if (byWeight_) {
-        if (goalReached_.on()) moveOn(batch, "80 % of the goal lost");
-      } else if (phaseMs >= NO_SCALE_DRYING2_HOURS[p] * HOUR_MS) {
-        moveOn(batch, "time is up (no weight)");
-      }
-      break;
-
-    case Phase::Finishing:
-      if (byWeight_) {
-        if (goalReached_.on()) moveOn(batch, "goal lost - DONE");
-      } else if (phaseMs >= NO_SCALE_FINISHING_HOURS[p] * HOUR_MS) {
-        moveOn(batch, "time is up (no weight)");
-      }
-      break;
-
-    default:
-      break;
+  if (phase == Phase::Drying1) {   // surface drying: always by time
+    if (phaseMs >= DRYING1_HOURS * HOUR_MS) moveOn(batch, "surface-drying time is up");
+    return;
   }
+  if (phase != Phase::Drying2 && phase != Phase::Finishing) return;
+
+  // This phase's timed hours (how long it runs without weight), and from
+  // them the time floor and the "slow" mark.
+  const uint32_t timedMs = (phase == Phase::Drying2 ? NO_SCALE_DRYING2_HOURS[p]
+                                                    : NO_SCALE_FINISHING_HOURS[p]) * HOUR_MS;
+  const uint32_t floorMs = timedMs / 100 * WEIGHT_FLOOR_PCT;   // e.g. half of 66 h = 33 h
+  const uint32_t slowMs  = timedMs / 100 * SLOW_DRYING_PCT;    // e.g. 1.5 x 66 h = 99 h
+
+  // Time rules: no usable weight, or the weighing has been POOR for 30 min.
+  if (!byWeight_) {
+    slowDrying_ = false;
+    if (phaseMs >= timedMs) moveOn(batch, poor_.on() ? "time is up (weighing POOR)" : "time is up (no weight)");
+    return;
+  }
+
+  // Weight rules: the goal, held for 30 min - but never before the time floor.
+  if (goalReached_.on()) {
+    if (phaseMs >= floorMs) {
+      moveOn(batch, phase == Phase::Drying2 ? "80 % of the goal lost" : "goal lost - DONE");
+      return;
+    }
+    if (!floorNoted_) {   // say once why it's waiting
+      floorNoted_ = true;
+      Serial.printf("Progress: goal reached, but %s runs at least %.0f h (time floor) - %.1f h to go\n",
+                    Batch::phaseName(phase), floorMs / 3600000.0, (floorMs - phaseMs) / 3600000.0);
+    }
+  }
+
+  // SLOW_DRYING: still short of the goal well past the timed hours. It keeps
+  // drying (the meat may just be thick) - the warning asks for a look.
+  const bool slow = !goalReached_.on() && phaseMs >= slowMs;
+  if (slow != slowDrying_) {
+    if (slow) Serial.printf("WARNING: %s - %s\n", WARN_NAME[SLOW_INDEX], WARN_TEXT[SLOW_INDEX]);
+    else      Serial.printf("Warning over: %s\n", WARN_NAME[SLOW_INDEX]);
+  }
+  slowDrying_ = slow;
 }
 
 void Progress::moveOn(Batch& batch, const char* why) {
@@ -340,6 +374,8 @@ void Progress::moveOn(Batch& batch, const char* why) {
   Serial.println();
   batch.advance();
   goalReached_.reset();
+  floorNoted_  = false;
+  slowDrying_  = false;
 }
 
 void Progress::reset() {
@@ -358,6 +394,9 @@ void Progress::reset() {
   byWeight_       = false;
   noiseG_         = NAN;
   reportedTens_   = 0;
+  poor_.reset();
+  slowDrying_     = false;
+  floorNoted_     = false;
   endStill_.reset();
   lastEndSampleMs_ = 0;
   endZeroG_       = NAN;

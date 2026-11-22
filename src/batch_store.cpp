@@ -16,8 +16,9 @@ constexpr const char* KEY_BATCH     = "batch";
 //   3 - added startWeightG for weight progress  (16 bytes)
 //   4 - added startTempC for the scale's temperature correction (20 bytes)
 //   5 - added the weighing's running totals (32 bytes)
+//   6 - added how sure the start weight is (36 bytes)
 // A batch saved by older firmware isn't resumed after an update that bumps it.
-constexpr uint8_t RECORD_VERSION = 5;
+constexpr uint8_t RECORD_VERSION = 6;
 
 struct Record {
   uint8_t  version;
@@ -31,8 +32,9 @@ struct Record {
   float    fallCorrG;      // Batch::WeighTotals
   float    implausibleG;
   float    jumpsSq;
+  float    startUncG;
 };
-static_assert(sizeof(Record) == 32, "Record layout changed - bump RECORD_VERSION");
+static_assert(sizeof(Record) == 36, "Record layout changed - bump RECORD_VERSION");
 
 // Are two weights (or temperatures) "the same" for saving purposes? NAN is never equal to
 // anything - not even another NAN - so a plain == would say "changed" on every
@@ -65,6 +67,7 @@ bool BatchStore::load(Batch::Snapshot& out) {
   out.weigh.fallCorrG    = r.fallCorrG;
   out.weigh.implausibleG = r.implausibleG;
   out.weigh.jumpsSq      = r.jumpsSq;
+  out.weigh.startUncG    = r.startUncG;
   lastSaved_  = out;   // what's in flash right now
   return true;
 }
@@ -95,6 +98,7 @@ void BatchStore::save(const Batch::Snapshot& s) {
     s.weigh.fallCorrG,
     s.weigh.implausibleG,
     s.weigh.jumpsSq,
+    s.weigh.startUncG,
   };
   prefs_.putBytes(KEY_BATCH, &r, sizeof(Record));
   lastSaved_  = s;
