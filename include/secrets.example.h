@@ -14,3 +14,9 @@
 
 #define WIFI_SSID     "your-wifi-name"
 #define WIFI_PASSWORD "your-wifi-password"
+
+// Phone messages (step 14): the ntfy topic you subscribe to in the ntfy app.
+// Anyone who knows it can read the messages, so make it long and random,
+// e.g. "biltong-" plus 16 random letters and numbers. Letters, numbers, - and _
+// only. Leave this line out and phone messages stay off.
+#define NTFY_TOPIC    "biltong-change-this-to-something-random"

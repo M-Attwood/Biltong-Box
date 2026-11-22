@@ -218,6 +218,20 @@ constexpr uint32_t    WIFI_RETRY_MAX_MS       = 5 * 60 * 1000;   // ...doubling 
 // Perth: "AWST-8".
 constexpr const char* TIME_ZONE = "AEST-10AEDT,M10.1.0,M4.1.0/3";
 
+// --- Phone messages through ntfy (step 14) ---
+// The TOPIC is not here: it's the secret part, so it goes in include/secrets.h.
+constexpr const char* NTFY_SERVER       = "https://ntfy.sh";   // or your own ntfy server
+constexpr uint8_t     NTFY_QUEUE_LENGTH = 12;                  // messages waiting to go, at most
+constexpr uint32_t    NTFY_TASK_STACK   = 12 * 1024;           // bytes: a TLS handshake needs a deep stack
+constexpr uint32_t    NTFY_TIMEOUT_MS   = 10000;               // per try
+constexpr uint8_t     NTFY_MAX_TRIES    = 8;                   // then give up on that message
+constexpr uint32_t    NTFY_RETRY_MIN_MS = 15000;               // 15 s, 30 s, 1 min ... between tries
+constexpr uint32_t    NTFY_RETRY_MAX_MS = 10 * 60 * 1000;      // ...up to 10 min (8 tries span ~25 min)
+
+// What gets sent: see alerts.h.
+constexpr uint32_t ALERT_DOOR_OPEN_MS      = 10 * 60 * 1000UL;   // door open this long while drying
+constexpr uint32_t ALERT_WARNING_REPEAT_MS = 6 * 3600 * 1000UL;  // the same warning again: 6 h apart at least
+
 // --- Watchdog ---
 // If loop() stops running for this long, the chip reboots itself.
 constexpr uint32_t WATCHDOG_TIMEOUT_S = 5;

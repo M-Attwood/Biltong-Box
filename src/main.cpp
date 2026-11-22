@@ -64,7 +64,8 @@
 //   0-9 = fan speed 0-90 %      f = fan 100 %      t = tach debug (raw vs clean rpm)
 //   +   = heater up 10 %        -  = heater down 10 %   x = heater OFF
 //   z   = scale zero (EMPTY rack)   c = calibrate (known mass on)   w = scale raw view
-//   n   = Wi-Fi status: network, IP address, biltong.local, signal, clock
+//   n   = Wi-Fi status: network, IP address, biltong.local, signal, clock, phone messages
+//   m   = send a test message to your phone (ntfy)
 
 #include <Arduino.h>
 #include <Wire.h>
@@ -91,6 +92,8 @@
 #include "test_run.h"
 #include "still_detector.h"
 #include "wifi_link.h"
+#include "ntfy.h"
+#include "alerts.h"
 
 using Mode  = StatusLeds::Mode;
 using Phase = Batch::Phase;
@@ -124,6 +127,8 @@ bool  scaleDebug = false;  // 'w' key: also show the scale's raw averaged readin
 Progress progress;         // weight loss -> when each phase is finished
 Display  display;          // the 0.91" OLED
 WifiLink wifi;             // home Wi-Fi, biltong.local and the clock (step 13)
+Ntfy        ntfy;          // sends phone messages in the background (step 14)
+PhoneAlerts alerts;        // decides which messages to send
 
 // Who drives the heater and fan: the brain (AUTO), the Serial keys (MANUAL),
 // or a scripted tuning test (TEST - see test_run.h).
@@ -145,6 +150,22 @@ uint8_t menuChoice = 0;
 // Every active warning: the climate ones (bits 0-4) and NO_WEIGHT (bit 5).
 // "|" (OR) merges the two bytes bit by bit.
 uint16_t allWarnings() { return control.warnings() | progress.warnings(); }
+
+// Everything the phone-message rules look at (alerts.h), in one struct.
+AlertInputs alertInputs() {
+  AlertInputs in;
+  in.phase       = batch.phase();
+  in.dryingPhase = batch.displayPhase();
+  in.profile     = batch.profile();
+  in.faultCode   = batch.faultCode();
+  in.lossPct     = progress.lossPct();
+  in.startG      = batch.startWeightG();
+  in.batchHours  = batch.batchMs() / 3600000.0f;
+  in.tempC       = climate.temperatureC();
+  in.rh          = climate.humidity();
+  in.warnings    = allWarnings();
+  return in;
+}
 
 const char* modeName() {
   switch (controlMode) {
@@ -563,6 +584,12 @@ void handleSerialKeys() {
         break;
       case 'n':
         wifi.printStatus();
+        ntfy.printStatus();
+        break;
+      case 'm':
+        if (!ntfy.send("Test from the biltong box", "If you can read this, phone messages work.",
+                       Ntfy::Priority::Default, "wave"))
+          Serial.println("Phone: not sent - no NTFY_TOPIC in secrets.h, or the queue is full");
         break;
       case 'h':
         Serial.println("TEST: hanging the loop - the watchdog should reboot in 5 s...");
@@ -832,7 +859,7 @@ void setup() {
   Serial.println("Scale keys: z = zero (EMPTY rack), c = calibrate (known mass on), w = raw view");
   Serial.println("Tests: u = heat step-up, q = quick, i = tune, v = check, g = send the last test log (or 5 quick presses in READY)");
   Serial.println("Reset: R twice = forget the saved batch and test, back to READY");
-  Serial.println("Wi-Fi: n = status");
+  Serial.println("Wi-Fi: n = status, m = test message to your phone");
 
   // I2C bus at 100 kHz (standard speed: reliable over the ~40 cm sensor lead).
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 100000);
@@ -866,6 +893,11 @@ void setup() {
 
   // Wi-Fi: starts the first try and returns straight away (no waiting here).
   wifi.begin();
+
+  // Phone messages: the sending task starts now, and sends once Wi-Fi is up.
+  // A batch that was running before this restart gets a "restarted" message.
+  ntfy.begin();
+  alerts.begin(alertInputs(), Watchdog::lastResetReason(), ntfy);
 
   // Start the watchdog LAST, so the slow start-up above can't trip it.
   Watchdog::begin(WATCHDOG_TIMEOUT_S);
@@ -912,4 +944,5 @@ void loop() {
 
   // 5. Connections: last, and never in charge of anything above.
   wifi.update();         // joins, re-joins after a drop-out, starts biltong.local and the clock
+  alerts.update(alertInputs(), ntfy);   // queues a phone message when something changes
 }
