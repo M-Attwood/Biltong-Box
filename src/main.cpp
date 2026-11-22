@@ -724,6 +724,8 @@ void handleDisplay() {
   d.targets       = control.targets();
   d.lossPct       = progress.lossPct();
   d.integrityPts  = progress.integrityPts();
+  d.endZeroG      = progress.endZeroG();
+  d.realLossPct   = progress.realLossPct();
   d.grade         = progress.grade();
   d.byWeight      = progress.byWeight();
   d.startG        = batch.startWeightG();
@@ -850,5 +852,6 @@ void loop() {
   values.lossPct   = progress.lossPct();
   values.integrityPts = progress.integrityPts();
   values.warnings  = allWarnings();          // names go in the note column
+  values.event     = progress.takeLogNote();  // the zero check's result, once
   batchLog.update(batch, values);
 }

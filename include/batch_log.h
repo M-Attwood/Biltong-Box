@@ -31,6 +31,7 @@ struct LogValues {
   float lossPct      = NAN;   // step 7: % of the start weight lost
   float integrityPts = NAN;   // step 7: +- points of % lost (how far to trust it)
   uint16_t warnings = 0;   // step 7: WARN_ bit flags (warnings.h)
+  const char* event = nullptr;   // a one-off note (the zero check): written as its own row
 };
 
 class BatchLog {

@@ -131,6 +131,10 @@ constexpr float    SCALE_TEMP_UNCERT_G_PER_C = 1.0f;                // +- how su
 constexpr float    INTEGRITY_GOOD_PT       = 0.5f;                  // GOOD up to +-0.5 point (+-12 g on 2.5 kg)
 constexpr float    INTEGRITY_FAIR_PT       = 1.5f;                  // FAIR up to +-1.5, POOR beyond
 constexpr float    START_WEIGHT_MIN_G      = 200.0f;                // less = "rack looks empty" (hang the meat first)
+// End-of-batch zero check (progress.h): in DONE, the rack counts as emptied once
+// the reading is still and below this share of what the finished meat weighs.
+constexpr float    END_EMPTY_FRAC          = 0.25f;
+constexpr float    END_ZERO_WARN_G         = 20.0f;                 // the empty rack further off than this = SCALE_DRIFT
 
 // The two-press start (main.cpp): empty rack -> press -> zero; meat hung ->
 // press -> start weight. Each waits until the reading is STILL: its last

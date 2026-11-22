@@ -56,6 +56,10 @@ void BatchLog::update(const Batch& batch, const LogValues& values) {
     writeRow(batch, values, "");
   }
 
+  // A one-off event (the end-of-batch zero check): its own row, in this batch's
+  // file, whatever the phase - DONE included.
+  if (values.event != nullptr && batchNo_ > 0) writeRow(batch, values, values.event);
+
   prevPhase_    = phase;
   prevDisplay_  = display;
   prevWarnings_ = values.warnings;

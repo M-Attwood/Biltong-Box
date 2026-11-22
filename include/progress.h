@@ -38,6 +38,14 @@
 //   9. Settle: after anything that shakes the rack or the reading (START, a
 //      pause, a fault, a reboot, the scale coming back) weight is ignored for
 //      2 min.
+//  10. End-of-batch zero check, in DONE, automatic. Unloading the rack makes
+//      the reading drop; once it's still and below END_EMPTY_FRAC of what the
+//      finished meat weighs, the empty rack is weighed as the weighing sees it
+//      (temperature-corrected, plus the clamp's grams). It should be 0: what
+//      it reads is how far the weighing was off at the end, so the real % lost
+//      = shown + that / start. Strips come off one at a time, so each new still
+//      reading replaces the last - the final one is the empty rack. Each goes
+//      in the batch log; further off than END_ZERO_WARN_G -> SCALE_DRIFT.
 //
 // Everything runs on the BATCH clock, so the bench speed-up ('s') speeds it up too.
 
@@ -47,6 +55,7 @@
 #include "config.h"
 #include "scale.h"
 #include "slow_flag.h"
+#include "still_detector.h"
 
 class Progress {
 public:
@@ -59,6 +68,11 @@ public:
   char     grade() const        { return grade_; }        // 'G' good, 'F' fair, 'P' poor, '-' not yet
   uint16_t warnings() const;                              // WARN_ bits 5-9 (warnings.h)
 
+  // The end-of-batch zero check (item 10).
+  float endZeroG() const    { return endZeroG_; }     // the empty rack as the weighing saw it (NAN = not yet)
+  float realLossPct() const { return realLossPct_; }  // % lost with that taken into account (NAN = unknown)
+  const char* takeLogNote();                          // a row for the batch log, handed out once (nullptr = none)
+
 private:
   void reset();
   void takeWeightSample(Batch& batch, const Scale& scale, uint32_t t);
@@ -68,6 +82,7 @@ private:
   void updateTrend(Batch& batch, float startG);   // noise, drift and the clamp
   void updateIntegrity(const Batch& batch, float startG, float tempDiffC);
   void checkPhaseEnd(Batch& batch);
+  void checkEndZero(const Batch& batch, const Scale& scale);
   void moveOn(Batch& batch, const char* why);
 
   Batch::Phase prevPhase_   = Batch::Phase::Ready;
@@ -105,6 +120,14 @@ private:
 
   // The phase's weight goal: on once it has held for WEIGHT_CONFIRM_MS.
   SlowFlag goalReached_{ WEIGHT_CONFIRM_MS, 0 };
+
+  // The end-of-batch zero check.
+  StillDetector endStill_;
+  uint32_t lastEndSampleMs_ = 0;    // millis(): DONE's batch clock has stopped
+  float    endZeroG_        = NAN;
+  float    realLossPct_     = NAN;
+  char     logNote_[64];
+  bool     logNotePending_  = false;
 
   // The NO_WEIGHT alert: drying without usable weight (batch clock).
   SlowFlag noWeight_{ NO_WEIGHT_ON_MS, NO_WEIGHT_OFF_MS };

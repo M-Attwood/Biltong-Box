@@ -153,6 +153,7 @@ void Display::update(const DisplayData& d) {
       else if (d.testState == TestRun::State::Running)      drawTest(d);
       else if (d.testState == TestRun::State::Finished)     drawTestDone(d);
       else if (d.dryingPhase == Phase::Ready)               drawReady(d);
+      else if (d.phase == Phase::Done)                      drawDone(d);
       else                                                  drawMain(d);
       break;
     case Screen::HeatFan: drawHeatFan(d); break;
@@ -339,6 +340,47 @@ void Display::drawStartFlow(const DisplayData& d) {
   rule();
   text("long:");
   text("cancel");
+}
+
+// DONE: the final % lost, then the end-of-batch zero check - a hint to unload
+// until the empty rack has been weighed, then its result and the real % lost.
+void Display::drawDone(const DisplayData& d) {
+  char buf[12];
+
+  text(phaseLabel(d));
+  rule();
+
+  // The final % lost (big), against the goal and the integrity grade.
+  if (!isnan(d.lossPct)) snprintf(buf, sizeof(buf), "%.0f%%", d.lossPct);
+  else                   snprintf(buf, sizeof(buf), "--%%");
+  big(buf);
+  snprintf(buf, sizeof(buf), "/%u %c", PROFILE_LOSS[profileIndex(d.profile)], d.grade);
+  text(buf);
+  rule();
+
+  if (isnan(d.endZeroG)) {
+    if (!isnan(d.startG)) {   // a weighed batch: the check is waiting for an empty rack
+      text("unload");
+      text("to");
+      text("check");
+      text("zero");
+    }
+  } else {
+    text("zero");
+    snprintf(buf, sizeof(buf), "%+.0fg", d.endZeroG);
+    text(buf);
+    if (fabsf(d.endZeroG) > END_ZERO_WARN_G) badge("DRIFT");
+    else                                     text("OK");
+    if (!isnan(d.realLossPct)) {
+      gap(4);
+      text("real");
+      snprintf(buf, sizeof(buf), "%.1f%%", d.realLossPct);
+      text(buf);
+    }
+  }
+  rule();
+  text("long:");
+  text("READY");
 }
 
 // A test has finished: tell whoever walks past what to do next.

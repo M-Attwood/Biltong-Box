@@ -12,6 +12,7 @@ constexpr uint32_t HOUR_MS         = 60UL * 60UL * 1000UL;
 constexpr uint32_t MINUTE_MS       = 60UL * 1000UL;
 constexpr uint8_t  NO_WEIGHT_INDEX = 5;   // WARN_NO_WEIGHT = bit 5 -> its name/text in warnings.h
 constexpr uint8_t  JUMP_INDEX      = 6;   // WARN_WEIGHT_JUMP = bit 6
+constexpr uint8_t  SCALE_DRIFT_INDEX = 8; // WARN_SCALE_DRIFT = bit 8
 
 // This phase's weight-loss goal, in % of the start weight.
 // NAN = this phase isn't ended by weight (Drying 1 is ended by time).
@@ -42,6 +43,7 @@ void Progress::update(Batch& batch, const Scale& scale, float tempC) {
   if (shown == Phase::Done) {                 // finished: keep the final numbers on show,
     noWeight_.reset();                        // but the "finishing on time" alert is over
     jumpAlert_ = false;
+    checkEndZero(batch, scale);               // and weigh the empty rack once it's unloaded
     return;
   }
   if (!Batch::isDrying(shown)) {              // READY: no batch
@@ -91,7 +93,56 @@ uint16_t Progress::warnings() const {
   uint16_t w = 0;
   if (noWeight_.on()) w |= WARN_NO_WEIGHT;
   if (jumpAlert_)     w |= WARN_WEIGHT_JUMP;
+  if (fabsf(endZeroG_) > END_ZERO_WARN_G) w |= WARN_SCALE_DRIFT;   // NAN (not checked): false
   return w;
+}
+
+const char* Progress::takeLogNote() {
+  if (!logNotePending_) return nullptr;
+  logNotePending_ = false;   // handed out once
+  return logNote_;
+}
+
+// The end-of-batch zero check (progress.h, item 10). Runs in DONE.
+void Progress::checkEndZero(const Batch& batch, const Scale& scale) {
+  const float start = batch.startWeightG();
+  if (isnan(start)) return;                                  // this batch had no weighing
+  if (scale.status() != Scale::Status::Ok || !scale.calibrated()) return;
+
+  // Once a second: the reading as the weighing sees it (temperature-corrected).
+  const uint32_t now = millis();
+  if (now - lastEndSampleMs_ < 1000) return;
+  lastEndSampleMs_ = now;
+  const float raw = scale.grams();
+  if (isnan(raw)) return;
+  const float dT = tempDiffC(batch);
+  endStill_.add(isnan(dT) ? raw : raw - SCALE_TEMP_G_PER_C * dT, now);
+  if (!endStill_.still()) return;                            // swinging, or still being unloaded
+
+  // Emptied? Below a quarter of what the finished meat weighs (the goal's weight).
+  const float goalPct = PROFILE_LOSS[profileIndex(batch.profile())];
+  const float meatG   = start * (1.0f - goalPct / 100.0f);
+  const float emptyG  = endStill_.value() + batch.weighTotals().fallCorrG;   // plus the clamp's grams
+  if (emptyG > END_EMPTY_FRAC * meatG) return;               // meat still on
+  if (!isnan(endZeroG_) && fabsf(emptyG - endZeroG_) <= SCALE_STILL_TOL_G) return;   // nothing new
+
+  // An empty rack should read 0. Whatever it reads, the finished meat was read
+  // that much heavier too - so the real loss is that much bigger.
+  endZeroG_    = emptyG;
+  realLossPct_ = isnan(lossPct_) ? NAN : lossPct_ + emptyG / start * 100.0f;
+  const bool drift = fabsf(emptyG) > END_ZERO_WARN_G;
+
+  Serial.printf("Zero check: the empty rack reads %+.1f g (as the weighing saw it) - %s\n",
+                emptyG, drift ? "too far off" : "OK");
+  if (!isnan(realLossPct_))
+    Serial.printf("Zero check: so the real loss was %.1f %% (shown %.1f %%)\n", realLossPct_, lossPct_);
+  if (drift)
+    Serial.printf("WARNING: %s - %s\n", WARN_NAME[SCALE_DRIFT_INDEX], WARN_TEXT[SCALE_DRIFT_INDEX]);
+
+  // No commas in a log note: a comma would start a new cell.
+  if (isnan(realLossPct_)) snprintf(logNote_, sizeof(logNote_), "zero_check %+.1fg", emptyG);
+  else snprintf(logNote_, sizeof(logNote_), "zero_check %+.1fg real_loss %.1f%%", emptyG, realLossPct_);
+  logNotePending_ = true;
 }
 
 // A sample every WEIGHT_SAMPLE_MS of batch time; every WEIGHT_SAMPLES of them
@@ -307,6 +358,11 @@ void Progress::reset() {
   byWeight_       = false;
   noiseG_         = NAN;
   reportedTens_   = 0;
+  endStill_.reset();
+  lastEndSampleMs_ = 0;
+  endZeroG_       = NAN;
+  realLossPct_    = NAN;
+  logNotePending_ = false;
   integrityPts_   = NAN;
   grade_          = '-';
   goalReached_.reset();

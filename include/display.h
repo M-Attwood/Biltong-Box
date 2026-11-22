@@ -68,6 +68,10 @@ struct DisplayData {
   // The two-press start (main.cpp): 0 off, 1 empty?, 2 zeroing, 3 hang?, 4 weighing.
   uint8_t         startFlow;
   float           stillSpread;     // how far apart the last 3 x 20-s averages are (NAN = not yet)
+
+  // The end-of-batch zero check (progress.h), shown in DONE.
+  float           endZeroG;        // the empty rack (NAN = not checked yet)
+  float           realLossPct;     // % lost with that taken into account (NAN = unknown)
 };
 
 class Display {
@@ -94,6 +98,7 @@ private:
   void drawTest(const DisplayData& d);
   void drawTestDone(const DisplayData& d);
   void drawStartFlow(const DisplayData& d);
+  void drawDone(const DisplayData& d);
   void drawPageDots();
 
   // Tiny "cursor" helpers: each screen is a list of lines, top to bottom.
