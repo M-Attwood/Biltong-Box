@@ -141,7 +141,7 @@ uint8_t menuChoice = 0;
 
 // Every active warning: the climate ones (bits 0-4) and NO_WEIGHT (bit 5).
 // "|" (OR) merges the two bytes bit by bit.
-uint8_t allWarnings() { return control.warnings() | progress.warnings(); }
+uint16_t allWarnings() { return control.warnings() | progress.warnings(); }
 
 const char* modeName() {
   switch (controlMode) {
@@ -559,6 +559,8 @@ void handleClimateSensor() {
     if (Batch::isDrying(batch.displayPhase()) || batch.phase() == Phase::Done) {
       const uint8_t goal = PROFILE_LOSS[profileIndex(batch.profile())];
       if (!isnan(progress.lossPct())) Serial.printf("   |   Lost %.1f %% of %u %%", progress.lossPct(), goal);
+      if (!isnan(progress.integrityPts()))
+        Serial.printf(" (+-%.1f pt %c)", progress.integrityPts(), progress.grade());   // how far to trust it
       if (Batch::isDrying(batch.phase()) && !progress.byWeight()) Serial.print("   |   by TIME");
       Serial.printf("   |   %.1f h", batch.batchMs() / 3600000.0f);
       if (batch.speed() != 1) Serial.printf(" (x%u)", batch.speed());
@@ -720,6 +722,8 @@ void handleDisplay() {
   d.rh            = climate.humidity();
   d.targets       = control.targets();
   d.lossPct       = progress.lossPct();
+  d.integrityPts  = progress.integrityPts();
+  d.grade         = progress.grade();
   d.byWeight      = progress.byWeight();
   d.startG        = batch.startWeightG();
   d.nowG          = scale.grams();
@@ -842,6 +846,8 @@ void loop() {
   values.fanPct    = fan.percent();
   values.heaterPct = heater.appliedPercent();
   values.weightG   = scale.grams();          // NAN (empty cell) until calibrated
+  values.lossPct   = progress.lossPct();
+  values.integrityPts = progress.integrityPts();
   values.warnings  = allWarnings();          // names go in the note column
   batchLog.update(batch, values);
 }

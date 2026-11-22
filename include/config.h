@@ -103,8 +103,23 @@ constexpr float    WARN_MOULD_RH    = 80.0f;   // %RH
 constexpr uint32_t WEIGHT_SETTLE_MS        = 2UL * 60UL * 1000UL;   // ignore the scale this long after START,
                                                                     // a pause, a fault, a reboot or the scale coming back
 constexpr uint32_t WEIGHT_SAMPLE_MS        = 1000;                  // a weight sample every second...
-constexpr uint16_t WEIGHT_SAMPLES          = 60;                    // ...averaged over a minute
-constexpr uint32_t WEIGHT_CONFIRM_MS       = 10UL * 60UL * 1000UL;  // a weight goal must hold this long (a bumped rack can't trigger it)
+constexpr uint16_t WEIGHT_SAMPLES          = 60;                    // ...and the MEDIAN of each minute's 60
+constexpr uint32_t WEIGHT_CONFIRM_MS       = 30UL * 60UL * 1000UL;  // a weight goal must hold this long (was 10 min)
+constexpr uint8_t  WEIGHT_TREND_MIN        = 15;                    // decisions use the median of the last 15 minutes
+// Jumps: biltong loses at most ~1 % an hour (~0.4 g a minute on 2.5 kg). A
+// minute-to-minute step bigger than this is a jump - a bump, a strip falling,
+// a mount slipping. It only counts if the new level holds for 5 minutes.
+constexpr float    WEIGHT_JUMP_G           = 8.0f;                  // at least this many grams...
+constexpr float    WEIGHT_JUMP_PCT         = 0.3f;                  // ...or this % of the start weight, if bigger
+constexpr uint8_t  WEIGHT_JUMP_CONFIRM_MIN = 5;
+constexpr uint32_t WEIGHT_JUMP_ALERT_MS    = 60UL * 60UL * 1000UL;  // the WEIGHT_JUMP alert stays up 1 h
+// Plausible drying: meat only gets LIGHTER, and no faster than this. A trend
+// outside that is the scale (creep, slipping), and it's counted against integrity.
+constexpr float    DRY_RATE_MAX_PCT_H      = 2.5f;                  // % of the start weight per hour, at most
+constexpr float    DRY_RISE_MAX_PCT_H      = 0.05f;                 // a rise smaller than this is just noise
+// Integrity grades: +- points of % lost (progress.h)
+constexpr float    INTEGRITY_GOOD_PT       = 0.5f;                  // GOOD up to +-0.5 point (+-12 g on 2.5 kg)
+constexpr float    INTEGRITY_FAIR_PT       = 1.5f;                  // FAIR up to +-1.5, POOR beyond
 constexpr float    START_WEIGHT_MIN_G      = 200.0f;                // less = "rack looks empty" (hang the meat first)
 
 // The two-press start (main.cpp): empty rack -> press -> zero; meat hung ->

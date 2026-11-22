@@ -7,7 +7,8 @@
 //   - every LOG_PERIOD_MS while a batch is running (1 minute)
 //
 // Columns (fixed from day one; parts that aren't fitted yet are left empty):
-//   batch_s, phase, temp_c, rh_pct, weight_g, fan_pct, heater_pct, note
+//   batch_s, phase, temp_c, rh_pct, weight_g, fan_pct, heater_pct, loss_pct, integrity_pt, note
+//   (loss_pct and integrity_pt were added in step 7)
 // The note holds the event (start, change, ...) followed by any active
 // warnings, space-separated, e.g. "change TEMP_LOW RH_HIGH".
 //
@@ -27,7 +28,9 @@ struct LogValues {
   float weightG   = NAN;   // step 4
   float fanPct    = NAN;   // step 5
   float heaterPct = NAN;   // step 6
-  uint8_t warnings = 0;    // step 7: WARN_ bit flags (warnings.h)
+  float lossPct      = NAN;   // step 7: % of the start weight lost
+  float integrityPts = NAN;   // step 7: +- points of % lost (how far to trust it)
+  uint16_t warnings = 0;   // step 7: WARN_ bit flags (warnings.h)
 };
 
 class BatchLog {
@@ -52,6 +55,6 @@ private:
 
   Batch::Phase prevPhase_   = Batch::Phase::Ready;
   Batch::Phase prevDisplay_ = Batch::Phase::Ready;
-  uint8_t      prevWarnings_ = 0;
+  uint16_t     prevWarnings_ = 0;
   uint32_t     lastRowMs_   = 0;
 };

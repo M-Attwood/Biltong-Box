@@ -40,6 +40,8 @@ struct DisplayData {
   float        rh;
   const PhaseTargets* targets;     // what the brain aims for (nullptr if not drying)
   float        lossPct;            // NAN = unknown
+  float        integrityPts;       // +- points of % lost (NAN = not known yet)
+  char         grade;              // 'G' good, 'F' fair, 'P' poor, '-' not yet
   bool         byWeight;           // false = this phase ends on time
   float        startG;             // NAN = not taken
   float        nowG;               // NAN = no reading
@@ -50,7 +52,7 @@ struct DisplayData {
   uint8_t      fanPct;
   uint16_t     fanRpm;
   const char*  mode;               // "AUTO", "MANUAL" or "TEST"
-  uint8_t      warnings;           // WARN_ bit flags
+  uint16_t     warnings;           // WARN_ bit flags
 
   // The test menu and tuning tests (test_run.h).
   bool            menuActive;
@@ -112,6 +114,6 @@ private:
   int      y_           = 0;         // where the next line goes
   uint32_t lastDrawMs_  = 0;
   uint32_t lastPressMs_ = 0;
-  uint8_t  prevWarnings_ = 0;
+  uint16_t prevWarnings_ = 0;
   uint8_t  prevFault_    = 0;
 };

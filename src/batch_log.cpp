@@ -7,7 +7,7 @@
 #include "warnings.h"
 
 namespace {
-constexpr const char* CSV_HEADER = "batch_s,phase,temp_c,rh_pct,weight_g,fan_pct,heater_pct,note\n";
+constexpr const char* CSV_HEADER = "batch_s,phase,temp_c,rh_pct,weight_g,fan_pct,heater_pct,loss_pct,integrity_pt,note\n";
 }  // namespace
 
 void BatchLog::begin() {
@@ -87,15 +87,15 @@ void BatchLog::startNewFile() {
 
 void BatchLog::writeRow(const Batch& batch, const LogValues& v, const char* note) {
   // Build the line in memory first, then write it in one go.
-  // 192 bytes: the longest row (every warning on) is about 110.
-  char line[192];
+  // 256 bytes: the longest row (every warning on, all 10 names) is about 190.
+  char line[256];
   int n = snprintf(line, sizeof(line), "%lu,%s",
                    static_cast<unsigned long>(batch.batchMs() / 1000),
                    Batch::phaseName(batch.phase()));
 
-  const float   vals[]     = { v.tempC, v.rh, v.weightG, v.fanPct, v.heaterPct };
-  const uint8_t decimals[] = { 1,       1,    0,         0,        0          };
-  for (uint8_t i = 0; i < 5; i++) {
+  const float   vals[]     = { v.tempC, v.rh, v.weightG, v.fanPct, v.heaterPct, v.lossPct, v.integrityPts };
+  const uint8_t decimals[] = { 1,       1,    0,         0,        0,           2,         2              };
+  for (uint8_t i = 0; i < sizeof(vals) / sizeof(vals[0]); i++) {
     if (isnan(vals[i])) n += snprintf(line + n, sizeof(line) - n, ",");              // empty cell
     else                n += snprintf(line + n, sizeof(line) - n, ",%.*f", decimals[i], vals[i]);
   }

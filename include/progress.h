@@ -1,16 +1,30 @@
-// progress.h - decides when each drying phase is finished, and moves the
-// batch on (Batch::advance()).
+// progress.h - decides when each drying phase is finished, moves the batch on
+// (Batch::advance()), and says how far to trust the weighing.
 //
 //   1. Start weight: taken by the two-press start in main.cpp (fresh zero with
 //      the rack empty, then the meat hung, each once the reading is still) and
 //      handed over with the batch (saved, power-cut safe).
-//   2. Every minute: the minute's average weight -> % lost so far.
-//   3. The rules (recipe.h): Drying 1 by time; Drying 2 and Finishing by
-//      weight loss, which must hold for 10 min (a bumped rack can't trigger it).
-//   4. No scale - none fitted, not calibrated, or missing at START - and
+//   2. Every minute: the MEDIAN of that minute's 60 one-second readings. A
+//      bump or a hand on the rack for 20 s doesn't move a median.
+//   3. Jumps: a minute-to-minute step bigger than drying could ever do is held
+//      back. Gone again within 5 minutes -> ignored. Still there -> believed
+//      (a strip fell? the rack moved?), counted against integrity, and the
+//      WEIGHT_JUMP alert comes up.
+//   4. The decision value: the median of the last 15 accepted minutes. % lost
+//      = (start - that) / start.
+//   5. Integrity: +- points of % lost, from what can be MEASURED - the start
+//      reading's spread, how much the last 15 minutes scatter around their
+//      straight-line trend, every jump believed, and any drift drying can't
+//      explain (the trend RISING, or falling faster than meat can dry), added
+//      up over the batch. Graded GOOD / FAIR / POOR. What it can't see: a slow
+//      creep hidden inside a believable drying rate - the end-of-batch zero
+//      check measures that afterwards.
+//   6. The rules (recipe.h): Drying 1 by time; Drying 2 and Finishing by
+//      weight loss, which must hold for 30 min.
+//   7. No scale - none fitted, not calibrated, or missing at START - and
 //      Drying 2 / Finishing run on time instead. If the scale drops out
 //      mid-batch, time takes over; when it's back, weight does.
-//   5. Settle: after anything that shakes the rack or the reading (START, a
+//   8. Settle: after anything that shakes the rack or the reading (START, a
 //      pause, a fault, a reboot, the scale coming back) weight is ignored for
 //      2 min.
 //
@@ -21,21 +35,24 @@
 #include "batch.h"
 #include "config.h"
 #include "scale.h"
-#include "averager.h"
 #include "slow_flag.h"
 
 class Progress {
 public:
   void update(Batch& batch, const Scale& scale);   // call every loop(), after batch.update()
 
-  float   lossPct() const  { return lossPct_; }     // % of the start weight lost (NAN = unknown)
-  bool    byWeight() const { return byWeight_; }    // true = weight rules, false = time rules right now
-  uint8_t warnings() const;                         // WARN_NO_WEIGHT or 0
+  float    lossPct() const      { return lossPct_; }      // % of the start weight lost (NAN = unknown)
+  bool     byWeight() const     { return byWeight_; }     // true = weight rules, false = time rules right now
+  float    integrityPts() const { return integrityPts_; } // +- points of % lost (NAN = not known yet)
+  char     grade() const        { return grade_; }        // 'G' good, 'F' fair, 'P' poor, '-' not yet
+  uint16_t warnings() const;                              // WARN_ bits 5-9 (warnings.h)
 
 private:
   void reset();
   void takeWeightSample(Batch& batch, const Scale& scale, uint32_t t);
   void onMinuteWeight(Batch& batch, float grams, uint32_t t);
+  void accept(float grams, uint32_t t);
+  void updateIntegrity(float startG);
   void checkPhaseEnd(Batch& batch);
   void moveOn(Batch& batch, const char* why);
 
@@ -43,10 +60,31 @@ private:
   bool         prevScaleOk_ = false;
   uint32_t     settleUntil_ = 0;    // batch-clock ms; weight is ignored until then
   uint32_t     lastSampleT_ = 0;
-  Averager     minuteAvg_;
 
-  float lossPct_  = NAN;
-  bool  byWeight_ = false;
+  // This minute's one-second readings, for its median.
+  float   secs_[WEIGHT_SAMPLES];
+  uint8_t nSecs_ = 0;
+
+  // The accepted minute values: a ring buffer of the last WEIGHT_TREND_MIN.
+  float    mins_[WEIGHT_TREND_MIN];
+  uint32_t minsT_[WEIGHT_TREND_MIN];
+  uint8_t  nMins_ = 0;
+  uint8_t  nextMin_ = 0;
+  float    lastAccepted_ = NAN;
+
+  // A jump waiting to be believed.
+  float    pendingLevel_ = NAN;
+  uint8_t  pendingCount_ = 0;
+  float    jumpsSq_      = 0.0f;    // sum of the squares of every jump believed (for integrity)
+  uint32_t jumpAlertUntil_ = 0;     // batch-clock ms
+  bool     jumpAlert_    = false;
+
+  float lossPct_      = NAN;
+  bool  byWeight_     = false;
+  float noiseG_       = NAN;        // scatter of the last minutes around their trend
+  float implausibleG_ = 0.0f;       // drift that drying can't explain (rising, or too fast), added up
+  float integrityPts_ = NAN;
+  char  grade_        = '-';
 
   // The phase's weight goal: on once it has held for WEIGHT_CONFIRM_MS.
   SlowFlag goalReached_{ WEIGHT_CONFIRM_MS, 0 };

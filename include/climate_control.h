@@ -38,7 +38,7 @@ public:
   uint8_t heaterPct() const { return heaterPct_; }   // the heat it recommends, 0-100 %
   uint8_t fanPct() const    { return fanPct_; }      // the fan speed it recommends, 0-100 %
   const PhaseTargets* targets() const { return targets_; }   // what it aims for (nullptr if not drying)
-  uint8_t warnings() const  { return warnings_; }    // active warnings, as WARN_ bit flags
+  uint16_t warnings() const { return warnings_; }    // active warnings, as WARN_ bit flags
 
   void setDebug(bool on) { debug_ = on; }            // print every PI and fan step ('p' key)
   bool debug() const     { return debug_; }
@@ -71,7 +71,7 @@ private:
   PiController heaterPi_{ HEATER_KP, HEATER_TI_S, 0.0f, static_cast<float>(HEATER_MAX_PCT) };
 
   // One slow flag per climate warning (bits 0-4), in WARN_ bit order.
-  uint8_t  warnings_ = 0;
+  uint16_t warnings_ = 0;
   SlowFlag warnFlags_[WARN_CLIMATE_COUNT] = {
     { WARN_ON_MS,       WARN_OFF_MS },   // TEMP_LOW
     { WARN_ON_MS,       WARN_OFF_MS },   // TEMP_HIGH

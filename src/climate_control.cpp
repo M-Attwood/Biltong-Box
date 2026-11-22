@@ -143,7 +143,7 @@ void ClimateControl::checkWarnings(const PhaseTargets& t) {
   for (uint8_t i = 0; i < WARN_CLIMATE_COUNT; i++) {
     if (!warnFlags_[i].update(condition[i], now)) continue;   // no change for this one
 
-    const uint8_t bit = 1 << i;
+    const uint16_t bit = 1 << i;
     if (warnFlags_[i].on()) {
       warnings_ |= bit;                        // switch this bit on
       Serial.printf("WARNING: %s - %s\n", WARN_NAME[i], WARN_TEXT[i]);

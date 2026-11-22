@@ -38,10 +38,11 @@ const char* profileShort(Profile p) {
 }
 
 // Each warning / fault as two short words, one per line. Indexed by bit / fault number.
-constexpr const char* WARN_WORDS[WARN_COUNT][2] = {
+constexpr const char* WARN_WORDS[][2] = {   // [] = "count them for me"; the assert below checks
   { "TEMP",  "LOW"  }, { "TEMP", "HIGH" }, { "RH", "HIGH" }, { "RH", "LOW" }, { "MOULD", "RISK" },
-  { "NO",    "WEIGHT" },
+  { "NO",    "WEIGHT" }, { "WEIGHT", "JUMP" }, { "WEIGHT", "POOR" }, { "SCALE", "DRIFT" }, { "SLOW", "DRYING" },
 };
+static_assert(sizeof(WARN_WORDS) / sizeof(WARN_WORDS[0]) == WARN_COUNT, "one pair of words per warning");
 const char* faultWord(uint8_t code, uint8_t line) {
   switch (code) {
     case FAULT_TEMP_SENSOR: return line == 0 ? "SENSOR" : "GONE";
@@ -52,7 +53,7 @@ const char* faultWord(uint8_t code, uint8_t line) {
 }
 
 // Count the bits that are on: how many warnings are active.
-uint8_t countBits(uint8_t x) {
+uint8_t countBits(uint16_t x) {
   uint8_t n = 0;
   for (; x != 0; x >>= 1) n += x & 1;   // look at the lowest bit, then shift the next one down
   return n;
@@ -191,7 +192,7 @@ void Display::drawMain(const DisplayData& d) {
   else                   snprintf(buf, sizeof(buf), "--%%");
   big(buf);
   if (Batch::isDrying(d.phase) && !d.byWeight) text("timed");   // this phase ends on time
-  else { snprintf(buf, sizeof(buf), "of %u", PROFILE_LOSS[profileIndex(d.profile)]); text(buf); }
+  else { snprintf(buf, sizeof(buf), "/%u %c", PROFILE_LOSS[profileIndex(d.profile)], d.grade); text(buf); }   // goal, then the integrity grade
   rule();
 
   // Batch time, the speed-up if on, then a badge for any trouble.
@@ -381,6 +382,12 @@ void Display::drawWeight(const DisplayData& d) {
   rule();
 
   if (Batch::isDrying(d.phase)) text(d.byWeight ? "by wt" : "timed");
+  // How far to trust the % lost: +- points, and the grade in words.
+  if (!isnan(d.integrityPts)) {
+    snprintf(buf, sizeof(buf), "+-%.1f", d.integrityPts);
+    text(buf);
+    text(d.grade == 'G' ? "GOOD" : d.grade == 'F' ? "FAIR" : "POOR");
+  }
 }
 
 void Display::drawAlerts(const DisplayData& d) {
