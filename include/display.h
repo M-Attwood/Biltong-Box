@@ -49,6 +49,7 @@ struct DisplayData {
   uint16_t     speed;              // batch clock speed-up (1 = real time)
   uint8_t      heaterPct;          // what the heater is really doing (0 if blocked)
   bool         heaterBlocked;
+  uint8_t      heaterLimitPct;     // the most it may give right now (time limits: 100, 80 or 60)
   uint8_t      fanPct;
   uint16_t     fanRpm;
   const char*  mode;               // "AUTO", "MANUAL" or "TEST"

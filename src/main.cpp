@@ -39,8 +39,9 @@
 // Fan: off at boot (READY, AUTO). Its RPM is measured every second. If it's asked to spin
 // but doesn't -> FAULT 2 (red LED flashes twice); it recovers when it spins again.
 //
-// Heater: starts at 0 %. '+' / '-' change it in 10 % steps, capped at
-// HEATER_MAX_PCT (config.h). It only runs while ALL the interlocks are happy: sensor
+// Heater: starts at 0 %. '+' / '-' change it in 10 % steps, up to 100 %. High heat
+// is time-limited (config.h): above 80 % for 10 min at most, above 60 % for 30 min
+// at most, then it's held lower while it recovers. It only runs while ALL the interlocks are happy: sensor
 // OK, air below 35 C, fan proven spinning, door shut, no fault. Air at 35 C or more ->
 // FAULT 3 (three red flashes) until it cools below 33 C.
 //
@@ -532,7 +533,7 @@ void handleSerialKeys() {
       case '+':
       case '=':   // same key as '+' without Shift
         heater.setPercent(heater.percent() + HEATER_KEY_STEP_PCT);
-        Serial.printf("Heater: set to %u %% (max %u %% while testing)\n", heater.percent(), HEATER_MAX_PCT);
+        Serial.printf("Heater: set to %u %% (allowed right now: up to %u %%)\n", heater.percent(), heater.limitPct());
         break;
       case '-':
         heater.setPercent(heater.percent() >= HEATER_KEY_STEP_PCT ? heater.percent() - HEATER_KEY_STEP_PCT : 0);
@@ -591,7 +592,7 @@ void handleClimateSensor() {
     else if (testRun.running() && !isnan(testRun.aimC())) Serial.printf(" (aim %.2f)", testRun.aimC());
     Serial.printf("   %5.1f %%RH", climate.humidity());
     if (aim) Serial.printf(" (%.0f-%.0f)", aim->rhLow, aim->rhHigh);
-    Serial.printf("   |   Fan: %3u %%  %4u rpm   |   Heater: %2u %%",
+    Serial.printf("   |   Fan: %3u %%  %4u rpm   |   Heater: %3u %%",
                   fan.percent(), fan.rpm(), heater.appliedPercent());
     if (tachDebug) Serial.printf("   (raw %5u)", fan.rawRpm());
 
@@ -714,7 +715,7 @@ void handleControl() {
   }
 
   if (controlMode == ControlMode::Manual) control.takeOverFrom(heater.percent(), fan.percent());
-  control.update(batch, climate, heaterBlockReason() == nullptr);
+  control.update(batch, climate, heaterBlockReason() == nullptr, heater.limitPct());
   if (controlMode != ControlMode::Auto) return;   // MANUAL: the keys own the outputs
 
   // Only on a change: setPercent() rewrites the PWM, and for the fan a rise
@@ -780,6 +781,7 @@ void handleDisplay() {
   d.speed         = batch.speed();
   d.heaterPct     = heater.appliedPercent();
   d.heaterBlocked = heaterBlockReason() != nullptr && heater.percent() > 0;   // wants heat, isn't allowed
+  d.heaterLimitPct = heater.limitPct();
   d.fanPct        = fan.percent();
   d.fanRpm        = fan.rpm();
   d.mode          = modeName();
@@ -817,7 +819,10 @@ void setup() {
   Serial.printf("Last restart: %s\n", Watchdog::lastResetReason());
   Serial.println("Mode: AUTO. Any fan/heater key = MANUAL, a = back to AUTO, p = control debug, s = bench speed-up");
   Serial.println("Keys: +/- = heater, x = heater off, 0-9/f = fan, t = tach debug, l/d = logs, h = watchdog test");
-  Serial.printf("Heater capped at %u %% for testing\n", HEATER_MAX_PCT);
+  Serial.printf("Heater: up to %u %%, but above %u %% for %u min at most and above %u %% for %u min at most"
+                " (allowed right now: up to %u %%)\n",
+                HEATER_MAX_PCT, HEATER_HIGH_PCT, static_cast<unsigned>(HEATER_TOP_MAX_S / 60),
+                HEATER_SUSTAINED_PCT, static_cast<unsigned>(HEATER_HIGH_MAX_S / 60), heater.limitPct());
   Serial.println("Scale keys: z = zero (EMPTY rack), c = calibrate (known mass on), w = raw view");
   Serial.println("Tests: u = heat step-up, q = quick, i = tune, v = check, g = send the last test log (or 5 quick presses in READY)");
   Serial.println("Reset: R twice = forget the saved batch and test, back to READY");

@@ -10,6 +10,14 @@ void PiController::startFrom(float output) {
   starting_    = true;
 }
 
+void PiController::setOutMax(float outMax) {
+  outMax_ = outMax;
+  // Pull the answer and the integral straight under a lowered limit, so nothing
+  // keeps asking for heat the heater won't give (that would be windup).
+  if (output_   > outMax_) output_   = outMax_;
+  if (integral_ > outMax_) integral_ = outMax_;
+}
+
 float PiController::update(float setpoint, float measured, float dtSeconds, bool integrate) {
   const float error = setpoint - measured;
   p_ = kp_ * error;

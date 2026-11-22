@@ -29,7 +29,8 @@
 class ClimateControl {
 public:
   // Call every loop(). heaterAllowed = the interlocks would let the heater run right now.
-  void update(const Batch& batch, const ClimateSensor& climate, bool heaterAllowed);
+  // heaterLimitPct = the most the heater will give right now (its time limits: 100, 80 or 60).
+  void update(const Batch& batch, const ClimateSensor& climate, bool heaterAllowed, uint8_t heaterLimitPct);
 
   // Be ready to take over from these outputs, so nothing jumps when AUTO
   // resumes ("bumpless transfer"). main.cpp calls it every loop in MANUAL.
@@ -67,7 +68,8 @@ private:
   float    lastAvgC_  = NAN;        // the latest averages, for the warnings
   float    lastAvgRh_ = NAN;
 
-  // The PI's output can never exceed the heater's real cap - see anti-windup.
+  // The PI's output can never exceed the heater's real limit - see anti-windup.
+  // It starts at HEATER_MAX_PCT; update() moves it with the heater's time limits.
   PiController heaterPi_{ HEATER_KP, HEATER_TI_S, 0.0f, static_cast<float>(HEATER_MAX_PCT) };
 
   // One slow flag per climate warning (bits 0-4), in WARN_ bit order.

@@ -10,10 +10,11 @@
 // pulls it LOW. So "magnet present" (= door SHUT) reads LOW.
 constexpr bool DOOR_SWITCH_ACTIVE_LOW = true;
 
-// Switched off for bench testing: a hand-held magnet chatters at the edge of its
-// range. While false, the door counts as SHUT and the switch is ignored.
-// Set back to true once the reed and magnet are mounted on the tub and lid.
-constexpr bool DOOR_SWITCH_FITTED = false;
+// true = the reed and magnet are fitted, so the door is watched: opening it
+// pauses a batch and blocks the heater. (Back on since 2026-11-22. It was off for
+// bench testing, because a hand-held magnet chatters at the edge of its range.)
+// false = the door always counts as SHUT and the switch is ignored.
+constexpr bool DOOR_SWITCH_FITTED = true;
 
 // Reed switches bounce like buttons, and the door gets wobbled as it shuts.
 constexpr uint32_t REED_DEBOUNCE_MS = 50;
@@ -39,9 +40,28 @@ constexpr uint32_t FAN_STALL_TIME_MS       = 5000;   // too slow for this long =
 
 // --- Heater (2 x 30 W pads on the MOSFET module) ---
 constexpr uint32_t HEATER_WINDOW_MS    = 2000;   // time-proportioning: ON for X % of every 2 s
-constexpr uint8_t  HEATER_MAX_PCT      = 60;     // TEST CAP: raised 30 -> 60 on 2026-11-20 for the quick test.
-                                                 // 100 once the interlock tests (LATER #3, #4) pass in the box
+constexpr uint8_t  HEATER_MAX_PCT      = 100;    // full power is allowed - but only for a while (below)
 constexpr uint8_t  HEATER_KEY_STEP_PCT = 10;     // '+' / '-' change the heat by this much
+
+// Time limits on high heat (2026-11-22). Long stretches of high power build
+// heat up where the pads touch their mounting and the plastic tub, so:
+//   above 80 % (49-60 W): at most 10 min, then held at 80 %
+//   above 60 % (37-48 W): at most 30 min, then held at 60 %
+//   60 % and below (36 W or less - what the first heater design ran all day): no limit
+// Time above 80 % counts towards both limits. Recovering runs at half speed:
+// 10 min above 80 % needs 20 min at or below it before full power is allowed
+// again (and 30 min above 60 % needs 60 min). Measure the pad and tub surfaces
+// at full heat once it's in the box, and tune these to suit.
+constexpr uint8_t  HEATER_SUSTAINED_PCT  = 60;        // no time limit at or below this
+constexpr uint8_t  HEATER_HIGH_PCT       = 80;        // the short limit is for heat above this
+constexpr uint32_t HEATER_TOP_MAX_S      = 10 * 60;   // above HEATER_HIGH_PCT: at most this long
+constexpr uint32_t HEATER_HIGH_MAX_S     = 30 * 60;   // above HEATER_SUSTAINED_PCT: at most this long
+constexpr uint8_t  HEATER_RECOVER_SLOWER = 2;         // recovering takes this many times longer than using up
+
+// The compiler checks these make sense, and refuses to build if they don't.
+static_assert(HEATER_SUSTAINED_PCT < HEATER_HIGH_PCT && HEATER_HIGH_PCT < HEATER_MAX_PCT,
+              "heater limits: need HEATER_SUSTAINED_PCT < HEATER_HIGH_PCT < HEATER_MAX_PCT");
+static_assert(HEATER_TOP_MAX_S < HEATER_HIGH_MAX_S, "heater limits: the limit above 80 % must be the shorter one");
 
 // Air temperature limit. Above 35 C biltong starts to cook, so the heater is
 // blocked and FAULT 3 shows. It stays blocked until the air has cooled by the

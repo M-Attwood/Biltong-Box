@@ -244,7 +244,7 @@ void Display::drawHeatFan(const DisplayData& d) {
   snprintf(buf, sizeof(buf), "%u%%", d.heaterPct);
   big(buf);
   if (d.heaterBlocked) text("BLOCK");
-  else { snprintf(buf, sizeof(buf), "max%u", HEATER_MAX_PCT); text(buf); }
+  else { snprintf(buf, sizeof(buf), "max%u", d.heaterLimitPct); text(buf); }
   rule();
 
   text("FAN");

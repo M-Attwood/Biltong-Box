@@ -29,6 +29,10 @@ public:
   // Make the NEXT update() carry on smoothly from this output ("bumpless").
   void startFrom(float output);
 
+  // Move the top limit while running: the heater's time limits lower it to
+  // 80 % or 60 % for a while. Anti-windup then works against the REAL limit.
+  void setOutMax(float outMax);
+
   float output() const { return output_; }
   float pTerm() const  { return p_; }          // for the debug print
   float iTerm() const  { return integral_; }
@@ -39,7 +43,7 @@ private:
   const float kp_;
   const float ti_;
   const float outMin_;
-  const float outMax_;
+  float       outMax_;          // not const: the heater's time limits move it (setOutMax)
 
   float integral_    = 0.0f;
   float p_           = 0.0f;

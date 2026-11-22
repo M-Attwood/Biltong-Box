@@ -5,8 +5,13 @@
 
 using Phase = Batch::Phase;
 
-void ClimateControl::update(const Batch& batch, const ClimateSensor& climate, bool heaterAllowed) {
+void ClimateControl::update(const Batch& batch, const ClimateSensor& climate, bool heaterAllowed,
+                            uint8_t heaterLimitPct) {
   const Phase phase = batch.phase();
+
+  // The heater's time limits move the PI's ceiling. Without this, the PI would
+  // ask for 100 % while only getting 80 %, and its integral would wind up.
+  heaterPi_.setOutMax(heaterLimitPct);
 
   // Drying: the recipe steers both outputs.
   if (Batch::isDrying(phase)) {
