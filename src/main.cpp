@@ -10,7 +10,9 @@
 // (zero), then a known mass on the rack -> 'c' (calibrate). Both are saved.
 //
 // Button ("short = look, long = act"):
-//   READY      short = next profile,  long = START
+//   READY      short = next profile,  long = START: empty rack -> short press (zero),
+//              hang the meat -> short press (start weight); each waits until still.
+//              No usable scale -> starts at once, on time.
 //   drying     short = next screen,   long = STOP (back to READY)
 //   DONE       short = next screen,   long = back to READY
 //   PAUSED / FAULT: as drying
@@ -85,6 +87,7 @@
 #include "recipe.h"
 #include "display.h"
 #include "test_run.h"
+#include "still_detector.h"
 
 using Mode  = StatusLeds::Mode;
 using Phase = Batch::Phase;
@@ -149,6 +152,75 @@ const char* modeName() {
   return "?";
 }
 
+// ---------- The two-press start (robust weighing) ----------
+//
+//   READY --long press--> EMPTY  "empty the rack, then press"
+//                           | short press
+//                         ZEROING (waits until still) -> zero := the empty rack
+//                           |
+//                         HANG   "hang the meat, then press"
+//                           | short press
+//                         WEIGHING (waits until still) -> start weight -> DRYING 1
+//   A long press at any point cancels. No usable scale -> starts straight away, on time.
+
+enum class StartFlow : uint8_t { Off, Empty, Zeroing, Hang, Weighing };
+StartFlow     startFlow = StartFlow::Off;
+StillDetector still;
+uint32_t      lastStillSampleMs = 0;
+
+bool scaleUsable() { return scale.status() == Scale::Status::Ok && scale.calibrated(); }
+
+void beginStartFlow() {
+  if (!scaleUsable()) {
+    Serial.println("START: no usable scale - starting now; this batch will finish on TIME");
+    batch.start();
+    return;
+  }
+  startFlow = StartFlow::Empty;
+  Serial.println("START: take everything off the rack, then a SHORT press (long press = cancel)");
+}
+
+void handleStartFlow() {
+  if (startFlow == StartFlow::Off) return;
+  if (batch.phase() != Phase::Ready) {      // e.g. a fault came up: abandon the start
+    startFlow = StartFlow::Off;
+    return;
+  }
+  if (!scaleUsable()) {
+    Serial.println("START: the scale went missing - start cancelled");
+    startFlow = StartFlow::Off;
+    return;
+  }
+  if (startFlow != StartFlow::Zeroing && startFlow != StartFlow::Weighing) return;   // waiting for a press
+
+  // Feed the still detector once a second; act once the reading is still.
+  const uint32_t now = millis();
+  if (now - lastStillSampleMs < 1000) return;
+  lastStillSampleMs = now;
+  still.add(scale.grams(), now);
+  if (!still.still()) return;
+
+  const float g = still.value();
+  if (startFlow == StartFlow::Zeroing) {
+    scale.shiftZero(g);
+    Serial.printf("START: zeroed (the empty rack read %+.1f g by the old zero). Hang the meat, then a SHORT press\n", g);
+    startFlow = StartFlow::Hang;
+    return;
+  }
+  // Weighing.
+  if (g < START_WEIGHT_MIN_G) {
+    Serial.printf("START: only %.0f g on the rack - hang the meat, then a SHORT press\n", g);
+    startFlow = StartFlow::Hang;
+    return;
+  }
+  startFlow = StartFlow::Off;
+  batch.start();
+  batch.setStartWeight(g);                  // saved straight away (BatchStore sees it change)
+  const float goal = PROFILE_LOSS[profileIndex(batch.profile())];
+  Serial.printf("START: start weight %.0f g. Goal %.0f %% lost = done at about %.0f g\n",
+                g, goal, g * (1.0f - goal / 100.0f));
+}
+
 // ---------- Auto / manual / test ----------
 
 // Start a test: only from READY (no batch running) and with no test running.
@@ -195,7 +267,8 @@ void enterAuto(const char* why) {
 // so this is the deliberate way to start clean.) Keeps the scale calibration,
 // the profile choice and the log files.
 void resetToReady() {
-  testMenu = false;
+  testMenu  = false;
+  startFlow = StartFlow::Off;
   testRun.forget();                // stops a running test, wipes its saved place
   controlMode = ControlMode::Auto;
   batch.setSpeed(1);
@@ -283,7 +356,25 @@ void handleButton() {
     return;
   }
 
-  // 4. Normal use. Short = look, long = act.
+  // 4. The two-press start is under way: short = next step, long = cancel.
+  if (startFlow != StartFlow::Off) {
+    if (!shortPress) {
+      startFlow = StartFlow::Off;
+      Serial.println("START: cancelled");
+    } else if (startFlow == StartFlow::Empty) {
+      still.reset();
+      startFlow = StartFlow::Zeroing;
+      Serial.println("START: zeroing - keep the rack still...");
+    } else if (startFlow == StartFlow::Hang) {
+      still.reset();
+      startFlow = StartFlow::Weighing;
+      Serial.println("START: weighing - close the door, keep it still...");
+    }
+    display.showMain();
+    return;
+  }
+
+  // 5. Normal use. Short = look, long = act.
   if (batch.phase() == Phase::Ready) {
     if (shortPress) {
       if (menuTapsDone()) {               // the 5th quick press: open the test menu
@@ -295,9 +386,9 @@ void handleButton() {
         batch.selectNextProfile();        // a normal press: next profile, straight away
       }
     } else {
-      batch.start();
+      beginStartFlow();                   // the two-press start (or straight away with no scale)
     }
-    display.showMain();   // show the new profile, the menu, or the batch starting
+    display.showMain();   // show the new profile, the menu, or the start
     return;
   }
 
@@ -649,6 +740,8 @@ void handleDisplay() {
   d.testStepName  = testRun.stepName();
   d.testMinLeft   = testRun.minutesLeft();
   d.testAimC      = testRun.aimC();
+  d.startFlow     = static_cast<uint8_t>(startFlow);
+  d.stillSpread   = still.spread();
   display.update(d);
 }
 
@@ -730,6 +823,7 @@ void loop() {
   // 2. Logic
   handleFaults();
   batch.update();
+  handleStartFlow();               // the two-press start: zero, then the start weight
   progress.update(batch, scale);   // may move the batch on to the next phase
   handleModeTimeout();   // MANUAL -> AUTO if forgotten during a batch
 

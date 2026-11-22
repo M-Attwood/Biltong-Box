@@ -1,15 +1,15 @@
 // progress.h - decides when each drying phase is finished, and moves the
 // batch on (Batch::advance()).
 //
-//   1. Start weight: after START the rack settles for 2 min, then 1 min of
-//      readings is averaged. That's the meat's starting weight, saved with
-//      the batch (power-cut safe).
+//   1. Start weight: taken by the two-press start in main.cpp (fresh zero with
+//      the rack empty, then the meat hung, each once the reading is still) and
+//      handed over with the batch (saved, power-cut safe).
 //   2. Every minute: the minute's average weight -> % lost so far.
 //   3. The rules (recipe.h): Drying 1 by time; Drying 2 and Finishing by
 //      weight loss, which must hold for 10 min (a bumped rack can't trigger it).
-//   4. No scale - none fitted, not calibrated, missing, or no start weight in
-//      the first hour - and Drying 2 / Finishing run on time instead. If the
-//      scale drops out mid-batch, time takes over; when it's back, weight does.
+//   4. No scale - none fitted, not calibrated, or missing at START - and
+//      Drying 2 / Finishing run on time instead. If the scale drops out
+//      mid-batch, time takes over; when it's back, weight does.
 //   5. Settle: after anything that shakes the rack or the reading (START, a
 //      pause, a fault, a reboot, the scale coming back) weight is ignored for
 //      2 min.
@@ -47,8 +47,6 @@ private:
 
   float lossPct_  = NAN;
   bool  byWeight_ = false;
-  bool  toldNoStartWeight_ = false;   // so these messages are only printed once
-  bool  toldEmptyRack_     = false;
 
   // The phase's weight goal: on once it has held for WEIGHT_CONFIRM_MS.
   SlowFlag goalReached_{ WEIGHT_CONFIRM_MS, 0 };

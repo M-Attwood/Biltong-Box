@@ -105,8 +105,14 @@ constexpr uint32_t WEIGHT_SETTLE_MS        = 2UL * 60UL * 1000UL;   // ignore th
 constexpr uint32_t WEIGHT_SAMPLE_MS        = 1000;                  // a weight sample every second...
 constexpr uint16_t WEIGHT_SAMPLES          = 60;                    // ...averaged over a minute
 constexpr uint32_t WEIGHT_CONFIRM_MS       = 10UL * 60UL * 1000UL;  // a weight goal must hold this long (a bumped rack can't trigger it)
-constexpr float    START_WEIGHT_MIN_G      = 200.0f;                // less = "rack looks empty" (no meat, or not zeroed)
-constexpr uint32_t START_WEIGHT_WINDOW_MS  = 60UL * 60UL * 1000UL;  // no start weight in the first hour = run this batch on time
+constexpr float    START_WEIGHT_MIN_G      = 200.0f;                // less = "rack looks empty" (hang the meat first)
+
+// The two-press start (main.cpp): empty rack -> press -> zero; meat hung ->
+// press -> start weight. Each waits until the reading is STILL: its last
+// 3 x 20-s averages agree within SCALE_STILL_TOL_G (still_detector.h).
+constexpr uint32_t SCALE_STILL_BLOCK_MS    = 20000;
+constexpr uint8_t  SCALE_STILL_BLOCKS      = 3;
+constexpr float    SCALE_STILL_TOL_G       = 2.0f;
 constexpr uint32_t NO_WEIGHT_ON_MS         = 2UL * 60UL * 1000UL;   // NO_WEIGHT alert: raised after 2 min without usable weight...
 constexpr uint32_t NO_WEIGHT_OFF_MS        = 2UL * 60UL * 1000UL;   // ...cleared after 2 min with it again
 

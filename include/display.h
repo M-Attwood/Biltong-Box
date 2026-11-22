@@ -62,6 +62,10 @@ struct DisplayData {
   const char*     testStepName;
   uint16_t        testMinLeft;
   float           testAimC;        // NAN in open-loop steps
+
+  // The two-press start (main.cpp): 0 off, 1 empty?, 2 zeroing, 3 hang?, 4 weighing.
+  uint8_t         startFlow;
+  float           stillSpread;     // how far apart the last 3 x 20-s averages are (NAN = not yet)
 };
 
 class Display {
@@ -87,6 +91,7 @@ private:
   void drawMenu(const DisplayData& d);
   void drawTest(const DisplayData& d);
   void drawTestDone(const DisplayData& d);
+  void drawStartFlow(const DisplayData& d);
   void drawPageDots();
 
   // Tiny "cursor" helpers: each screen is a list of lines, top to bottom.

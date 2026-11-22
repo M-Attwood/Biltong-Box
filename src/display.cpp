@@ -147,7 +147,8 @@ void Display::update(const DisplayData& d) {
   y_ = 0;
   switch (screen_) {
     case Screen::Main:
-      if      (d.menuActive)                                drawMenu(d);
+      if      (d.startFlow != 0)                            drawStartFlow(d);
+      else if (d.menuActive)                                drawMenu(d);
       else if (d.testState == TestRun::State::Running)      drawTest(d);
       else if (d.testState == TestRun::State::Finished)     drawTestDone(d);
       else if (d.dryingPhase == Phase::Ready)               drawReady(d);
@@ -297,6 +298,46 @@ void Display::drawTest(const DisplayData& d) {
   text(buf);
   snprintf(buf, sizeof(buf), "F %u%%", d.fanPct);
   text(buf);
+}
+
+// The two-press start: what to do, the live weight, and how still it is.
+void Display::drawStartFlow(const DisplayData& d) {
+  char buf[12];
+  const bool waiting = (d.startFlow == 2 || d.startFlow == 4);   // zeroing / weighing
+
+  text(d.startFlow <= 2 ? "ZERO" : "WEIGH");
+  rule();
+  if (waiting) {
+    text("keep");
+    text("still");
+    text("...");
+    gap(8);
+  } else if (d.startFlow == 1) {
+    text("empty");
+    text("rack,");
+    text("then");
+    text("press");
+  } else {
+    text("hang");
+    text("meat,");
+    text("then");
+    text("press");
+  }
+  rule();
+
+  // The live weight, big, so you can see it settle.
+  if (!isnan(d.nowG)) snprintf(buf, sizeof(buf), "%.0f", d.nowG);
+  else                snprintf(buf, sizeof(buf), "--");
+  big(buf);
+  text("g");
+  if (waiting) {   // how far apart the recent 20-s averages are: still at <= 2 g
+    if (isnan(d.stillSpread)) snprintf(buf, sizeof(buf), "wait");
+    else                      snprintf(buf, sizeof(buf), "+-%.1f", d.stillSpread / 2.0f);
+    text(buf);
+  }
+  rule();
+  text("long:");
+  text("cancel");
 }
 
 // A test has finished: tell whoever walks past what to do next.

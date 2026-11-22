@@ -142,6 +142,17 @@ bool Scale::calibrate(float knownGrams) {
   return true;
 }
 
+// Move the zero so that a load reading `grams` right now reads 0 from now on.
+// The start flow uses it with a carefully averaged "still" reading of the empty
+// rack - better than tare(), which only takes the last second. Since
+// grams = (raw - zero) x g/count, shifting zero by grams / (g/count) counts does it.
+bool Scale::shiftZero(float grams) {
+  if (!calibrated() || isnan(grams)) return false;
+  zero_ += static_cast<int32_t>(lroundf(grams / gramsPerCount_));
+  prefs_.putInt("zero", zero_);
+  return true;
+}
+
 void Scale::recordFailure(const char* why) {
   if (failures_ < 255) failures_++;
   if (failures_ >= FAILURES_TO_MISSING && status_ != Status::Missing) {

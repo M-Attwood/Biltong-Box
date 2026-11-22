@@ -55,10 +55,9 @@ void Progress::update(Batch& batch, const Scale& scale) {
   const bool scaleUsable = scaleOk && scale.calibrated();
   byWeight_ = !isnan(batch.startWeightG()) && scaleUsable;
 
-  // NO_WEIGHT: running on time. But not while we're still (normally) waiting
-  // for the start weight, early in the batch, with a working scale.
-  const bool stillWaiting = isnan(batch.startWeightG()) && scaleUsable && t <= START_WEIGHT_WINDOW_MS;
-  updateNoWeight(!byWeight_ && !stillWaiting, t);
+  // NO_WEIGHT: this batch is running on time (the start flow had no usable
+  // scale, or the scale has gone missing since).
+  updateNoWeight(!byWeight_, t);
 
   takeWeightSample(batch, scale, t);
   checkPhaseEnd(batch);
@@ -94,23 +93,7 @@ void Progress::takeWeightSample(Batch& batch, const Scale& scale, uint32_t t) {
 
 void Progress::onMinuteWeight(Batch& batch, float grams, uint32_t t) {
   const float start = batch.startWeightG();
-
-  // No start weight yet: early in the batch, this minute's average becomes it.
-  if (isnan(start)) {
-    if (t > START_WEIGHT_WINDOW_MS) return;   // too late: this batch runs on time
-    if (grams < START_WEIGHT_MIN_G) {
-      if (!toldEmptyRack_) {
-        toldEmptyRack_ = true;
-        Serial.printf("Progress: the rack reads %.0f g - empty, or not zeroed? Still waiting for a start weight\n", grams);
-      }
-      return;
-    }
-    batch.setStartWeight(grams);   // BatchStore sees the change and saves it straight away
-    const float goal = PROFILE_LOSS[profileIndex(batch.profile())];
-    Serial.printf("Progress: start weight %.0f g. Goal %.0f %% lost = done at about %.0f g\n",
-                  grams, goal, grams * (1.0f - goal / 100.0f));
-    return;
-  }
+  if (isnan(start)) return;   // no start weight (the start flow had no usable scale): this batch runs on time
 
   lossPct_ = (start - grams) / start * 100.0f;
 
@@ -123,11 +106,6 @@ void Progress::onMinuteWeight(Batch& batch, float grams, uint32_t t) {
 void Progress::checkPhaseEnd(Batch& batch) {
   const uint8_t  p       = profileIndex(batch.profile());
   const uint32_t phaseMs = batch.phaseMs();
-
-  if (isnan(batch.startWeightG()) && batch.batchMs() > START_WEIGHT_WINDOW_MS && !toldNoStartWeight_) {
-    toldNoStartWeight_ = true;
-    Serial.println("Progress: no start weight in the first hour - this batch will finish on TIME");
-  }
 
   switch (batch.phase()) {
     case Phase::Drying1:
@@ -171,8 +149,6 @@ void Progress::reset() {
   minuteAvg_.clear();
   lossPct_           = NAN;
   byWeight_          = false;
-  toldNoStartWeight_ = false;
-  toldEmptyRack_     = false;
   goalReached_.reset();
   noWeight_.reset();
 }

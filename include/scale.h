@@ -40,6 +40,7 @@ public:
 
   bool tare();                               // "this is zero" - the rack is EMPTY
   bool calibrate(float knownGrams);          // "this is knownGrams" - a known mass is on the rack
+  bool shiftZero(float grams);               // "what reads `grams` now is zero from now on" (saved)
 
 private:
   static constexpr uint8_t AVG_N = 10;       // average over 10 readings = 1 second
