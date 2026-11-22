@@ -6,3 +6,7 @@
 
 # Python
 __pycache__/
+
+# Your Wi-Fi name and password (step 13). Never commit this file:
+# copy include/secrets.example.h to include/secrets.h and fill that in.
+include/secrets.h

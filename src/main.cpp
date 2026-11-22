@@ -64,6 +64,7 @@
 //   0-9 = fan speed 0-90 %      f = fan 100 %      t = tach debug (raw vs clean rpm)
 //   +   = heater up 10 %        -  = heater down 10 %   x = heater OFF
 //   z   = scale zero (EMPTY rack)   c = calibrate (known mass on)   w = scale raw view
+//   n   = Wi-Fi status: network, IP address, biltong.local, signal, clock
 
 #include <Arduino.h>
 #include <Wire.h>
@@ -89,6 +90,7 @@
 #include "display.h"
 #include "test_run.h"
 #include "still_detector.h"
+#include "wifi_link.h"
 
 using Mode  = StatusLeds::Mode;
 using Phase = Batch::Phase;
@@ -121,6 +123,7 @@ bool  scaleDebug = false;  // 'w' key: also show the scale's raw averaged readin
 
 Progress progress;         // weight loss -> when each phase is finished
 Display  display;          // the 0.91" OLED
+WifiLink wifi;             // home Wi-Fi, biltong.local and the clock (step 13)
 
 // Who drives the heater and fan: the brain (AUTO), the Serial keys (MANUAL),
 // or a scripted tuning test (TEST - see test_run.h).
@@ -558,6 +561,9 @@ void handleSerialKeys() {
         scaleDebug = !scaleDebug;
         Serial.printf("Scale raw view %s\n", scaleDebug ? "ON" : "OFF");
         break;
+      case 'n':
+        wifi.printStatus();
+        break;
       case 'h':
         Serial.println("TEST: hanging the loop - the watchdog should reboot in 5 s...");
         while (true) {}   // never returns, never feeds the watchdog
@@ -826,6 +832,7 @@ void setup() {
   Serial.println("Scale keys: z = zero (EMPTY rack), c = calibrate (known mass on), w = raw view");
   Serial.println("Tests: u = heat step-up, q = quick, i = tune, v = check, g = send the last test log (or 5 quick presses in READY)");
   Serial.println("Reset: R twice = forget the saved batch and test, back to READY");
+  Serial.println("Wi-Fi: n = status");
 
   // I2C bus at 100 kHz (standard speed: reliable over the ~40 cm sensor lead).
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 100000);
@@ -856,6 +863,9 @@ void setup() {
   // A tuning test cut off by a power cut (or a USB <-> buck swap) carries on.
   testRun.begin();
   if (testRun.running()) controlMode = ControlMode::Test;
+
+  // Wi-Fi: starts the first try and returns straight away (no waiting here).
+  wifi.begin();
 
   // Start the watchdog LAST, so the slow start-up above can't trip it.
   Watchdog::begin(WATCHDOG_TIMEOUT_S);
@@ -899,4 +909,7 @@ void loop() {
   values.warnings  = allWarnings();          // names go in the note column
   values.event     = progress.takeLogNote();  // the zero check's result, once
   batchLog.update(batch, values);
+
+  // 5. Connections: last, and never in charge of anything above.
+  wifi.update();         // joins, re-joins after a drop-out, starts biltong.local and the clock
 }

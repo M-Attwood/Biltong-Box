@@ -203,6 +203,21 @@ constexpr bool     DISPLAY_UPSIDE_DOWN = true;    // true = turned 180 deg (rota
 constexpr uint32_t DISPLAY_REFRESH_MS  = 1000;    // redraw once a second (~50 ms of I2C each time at 100 kHz)
 constexpr uint32_t DISPLAY_RETURN_MS   = 30000;   // back to the main screen 30 s after the last button press
 
+// --- Wi-Fi (step 13) ---
+// The Wi-Fi name and password are NOT here: they go in include/secrets.h,
+// which git ignores (copy secrets.example.h).
+constexpr const char* WIFI_HOSTNAME           = "biltong";       // -> biltong.local
+constexpr uint32_t    WIFI_CONNECT_TIMEOUT_MS = 20000;           // one try gets this long
+constexpr uint32_t    WIFI_RETRY_MIN_MS       = 5000;            // the first wait after a failed try...
+constexpr uint32_t    WIFI_RETRY_MAX_MS       = 5 * 60 * 1000;   // ...doubling each time, up to 5 min
+
+// Local time, in the "POSIX TZ" format the ESP32 understands. This one is
+// Sydney / Melbourne / Canberra / Hobart: AEST = UTC+10, and AEDT (summer
+// time) from the 1st Sunday in October (M10.1.0) to the 1st Sunday in April
+// (M4.1.0) at 3 am. Brisbane: "AEST-10". Adelaide: "ACST-9:30ACDT,M10.1.0,M4.1.0/3".
+// Perth: "AWST-8".
+constexpr const char* TIME_ZONE = "AEST-10AEDT,M10.1.0,M4.1.0/3";
+
 // --- Watchdog ---
 // If loop() stops running for this long, the chip reboots itself.
 constexpr uint32_t WATCHDOG_TIMEOUT_S = 5;
