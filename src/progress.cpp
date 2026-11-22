@@ -135,7 +135,7 @@ void Progress::onMinuteWeight(Batch& batch, float grams, uint32_t t) {
     if (pendingCount_ < WEIGHT_JUMP_CONFIRM_MIN) return;   // not yet: the decisions ignore it
 
     const float step = grams - lastAccepted_;
-    jumpsSq_ += step * step;
+    batch.weighTotals().jumpsSq += step * step;
     jumpAlertUntil_ = t + WEIGHT_JUMP_ALERT_MS;
     Serial.printf("WARNING: %s - %+.0f g in a minute, and it stayed. %s\n",
                   WARN_NAME[JUMP_INDEX], step, WARN_TEXT[JUMP_INDEX]);
@@ -145,10 +145,18 @@ void Progress::onMinuteWeight(Batch& batch, float grams, uint32_t t) {
     accept(grams, t);
   }
 
-  // % lost from the decision value: the median of the accepted minutes.
-  const float decision = median(mins_, nMins_);
+  // The trend: noise, drift, and the clamp. Then note the clamp's total
+  // against this new minute (the newest slot is the one before nextMin_).
+  updateTrend(batch, start);
+  corr_[(nextMin_ + WEIGHT_TREND_MIN - 1) % WEIGHT_TREND_MIN] = batch.weighTotals().fallCorrG;
+
+  // % lost from the decision value: the median of the accepted minutes, each
+  // with the clamp's correction added back.
+  float corrected[WEIGHT_TREND_MIN];
+  for (uint8_t i = 0; i < nMins_; i++) corrected[i] = mins_[i] + corr_[i];
+  const float decision = median(corrected, nMins_);
   lossPct_ = (start - decision) / start * 100.0f;
-  updateIntegrity(start, tempDiffC(batch));
+  updateIntegrity(batch, start, tempDiffC(batch));
 
   // Has this phase's goal been reached? It must stay reached for
   // WEIGHT_CONFIRM_MS before goalReached_ switches on. (A NAN goal - Drying 1 -
@@ -169,53 +177,78 @@ float Progress::tempDiffC(const Batch& batch) const {
   return tempC_ - batch.startTempC();   // NAN if either is unknown (NAN - anything = NAN)
 }
 
+// The trend of the accepted minutes: a straight line through them (drying is
+// smooth and slow over 15 minutes). From it come the noise (how far the
+// minutes sit off the line) and any drift the meat can't have done.
+void Progress::updateTrend(Batch& batch, float startG) {
+  noiseG_ = NAN;
+  if (nMins_ < 5) return;   // not enough minutes yet to judge
+
+  // Least squares, with time in minutes from the first value (keeps the numbers small).
+  const uint32_t t0 = minsT_[(nextMin_ + WEIGHT_TREND_MIN - nMins_) % WEIGHT_TREND_MIN];
+  float sx = 0, sy = 0, sxx = 0, sxy = 0;
+  for (uint8_t i = 0; i < nMins_; i++) {
+    const float x = (minsT_[i] - t0) / static_cast<float>(MINUTE_MS);
+    sx += x; sy += mins_[i]; sxx += x * x; sxy += x * mins_[i];
+  }
+  const float n     = nMins_;
+  const float denom = n * sxx - sx * sx;
+  if (denom <= 0.0f) return;                           // can't happen with different times; just in case
+  const float slope = (n * sxy - sx * sy) / denom;     // grams per minute
+  const float icpt  = (sy - slope * sx) / n;
+  float ss = 0;
+  for (uint8_t i = 0; i < nMins_; i++) {
+    const float x = (minsT_[i] - t0) / static_cast<float>(MINUTE_MS);
+    const float r = mins_[i] - (icpt + slope * x);
+    ss += r * r;
+  }
+  noiseG_ = sqrtf(ss / n);
+
+  // How sure is that slope? Its standard error: the scatter, divided by how
+  // spread out in time the minutes are. A wobbly reading = an unsure slope.
+  const float slopeSE = sqrtf(ss / (n - 2.0f)) / sqrtf(denom / n);
+
+  // Plausibility, in % of the start weight per hour. Meat only gets lighter,
+  // and no faster than DRY_RATE_MAX_PCT_H. Beyond that - by more than
+  // DRIFT_SURE_SE standard errors, so a wobble doesn't count - is drift the
+  // scale made up.
+  const float toPctH   = 60.0f / startG * 100.0f;      // grams per minute -> % per hour
+  const float ratePctH = slope * toPctH;
+  const float margin   = DRIFT_SURE_SE * slopeSE * toPctH;
+  float excessPctH = 0.0f;                             // + rising, - falling too fast
+  if (ratePctH >   DRY_RISE_MAX_PCT_H + margin)  excessPctH = ratePctH - (DRY_RISE_MAX_PCT_H + margin);
+  if (ratePctH < -(DRY_RATE_MAX_PCT_H + margin)) excessPctH = ratePctH + (DRY_RATE_MAX_PCT_H + margin);
+  const float excessG = excessPctH / toPctH;           // over this one minute, in grams
+
+  Batch::WeighTotals& totals = batch.weighTotals();    // & = work on the batch's own copy
+  totals.implausibleG += fabsf(excessG);               // integrity counts all of it
+  if (excessG < 0.0f) totals.fallCorrG -= excessG;     // the clamp: an impossible fall is added back
+
+  // Say so on Serial every time another 10 g has been added back.
+  const int tens = static_cast<int>(totals.fallCorrG / 10.0f);
+  if (tens > reportedTens_) {
+    reportedTens_ = tens;
+    Serial.printf("Weighing: the scale is falling faster than meat can dry - %.0f g added back so far\n",
+                  totals.fallCorrG);
+  }
+}
+
 // Integrity: +- grams from each thing we can measure, combined as the square
 // root of the sum of their squares (independent errors add like that), then
 // turned into points of % lost.
-void Progress::updateIntegrity(float startG, float tempDiffC) {
-  // Noise: fit a straight line through the accepted minutes (drying is smooth
-  // and slow over 15 minutes), then the RMS of how far they sit off it.
-  noiseG_ = NAN;
-  if (nMins_ >= 5) {
-    // Least squares, with time in minutes from the first value (keeps the numbers small).
-    const uint32_t t0 = minsT_[(nextMin_ + WEIGHT_TREND_MIN - nMins_) % WEIGHT_TREND_MIN];
-    float sx = 0, sy = 0, sxx = 0, sxy = 0;
-    for (uint8_t i = 0; i < nMins_; i++) {
-      const float x = (minsT_[i] - t0) / static_cast<float>(MINUTE_MS);
-      sx += x; sy += mins_[i]; sxx += x * x; sxy += x * mins_[i];
-    }
-    const float n     = nMins_;
-    const float denom = n * sxx - sx * sx;
-    const float slope = denom != 0 ? (n * sxy - sx * sy) / denom : 0.0f;
-    const float icpt  = (sy - slope * sx) / n;
-    float ss = 0;
-    for (uint8_t i = 0; i < nMins_; i++) {
-      const float x = (minsT_[i] - t0) / static_cast<float>(MINUTE_MS);
-      const float r = mins_[i] - (icpt + slope * x);
-      ss += r * r;
-    }
-    noiseG_ = sqrtf(ss / n);
-
-    // Plausibility: the trend's slope, in % of the start weight per hour.
-    // Meat only gets lighter, and no faster than DRY_RATE_MAX_PCT_H. Whatever
-    // goes beyond that, for this one minute, is drift the scale made up.
-    const float ratePctH = slope * 60.0f / startG * 100.0f;          // slope is g per minute
-    float excessPctH = 0.0f;
-    if (ratePctH >  DRY_RISE_MAX_PCT_H) excessPctH = ratePctH - DRY_RISE_MAX_PCT_H;   // rising
-    if (ratePctH < -DRY_RATE_MAX_PCT_H) excessPctH = -DRY_RATE_MAX_PCT_H - ratePctH;  // impossibly fast
-    implausibleG_ += excessPctH / 100.0f * startG / 60.0f;            // that much, over 1 minute, in grams
-  }
+void Progress::updateIntegrity(const Batch& batch, float startG, float tempDiffC) {
   if (isnan(noiseG_)) {          // not enough minutes yet to judge
     integrityPts_ = NAN;
     grade_        = '-';
     return;
   }
 
+  const Batch::WeighTotals& totals = batch.weighTotals();
   const float startTerm = SCALE_STILL_TOL_G / 2.0f;   // the start reading was still to within +-this
   // The temperature correction is only as good as SCALE_TEMP_G_PER_C: +- this many grams.
   const float tempTerm  = isnan(tempDiffC) ? 0.0f : fabsf(tempDiffC) * SCALE_TEMP_UNCERT_G_PER_C;
-  const float sumSq     = startTerm * startTerm + noiseG_ * noiseG_ + jumpsSq_ + implausibleG_ * implausibleG_
-                        + tempTerm * tempTerm;
+  const float sumSq     = startTerm * startTerm + noiseG_ * noiseG_ + totals.jumpsSq
+                        + totals.implausibleG * totals.implausibleG + tempTerm * tempTerm;
   integrityPts_ = sqrtf(sumSq) / startG * 100.0f;
   grade_ = integrityPts_ <= INTEGRITY_GOOD_PT ? 'G' : integrityPts_ <= INTEGRITY_FAIR_PT ? 'F' : 'P';
 }
@@ -268,13 +301,12 @@ void Progress::reset() {
   nextMin_        = 0;
   lastAccepted_   = NAN;
   pendingCount_   = 0;
-  jumpsSq_        = 0.0f;
   jumpAlertUntil_ = 0;
   jumpAlert_      = false;
   lossPct_        = NAN;
   byWeight_       = false;
   noiseG_         = NAN;
-  implausibleG_   = 0.0f;
+  reportedTens_   = 0;
   integrityPts_   = NAN;
   grade_          = '-';
   goalReached_.reset();

@@ -14,20 +14,28 @@
 //      WEIGHT_JUMP alert comes up.
 //   4. The decision value: the median of the last 15 accepted minutes. % lost
 //      = (start - that) / start.
-//   5. Integrity: +- points of % lost, from what can be MEASURED - the start
+//   5. Drift clamp: meat can't lose more than DRY_RATE_MAX_PCT_H an hour. When
+//      the 15-minute trend falls faster than that - and it's SURE (beyond
+//      DRIFT_SURE_SE standard errors of the trend) - the impossible part is
+//      added back, minute by minute (a mount slipping down would otherwise
+//      look like fast drying and end the batch early). Falls only: a rising
+//      reading can only make a batch run longer, and clamping rises would
+//      ratchet a wobbly mount towards "done" (simulated: up to +3.6 points).
+//   6. Integrity: +- points of % lost, from what can be MEASURED - the start
 //      reading's spread, how much the last 15 minutes scatter around their
-//      straight-line trend, every jump believed, any drift drying can't
-//      explain (the trend RISING, or falling faster than meat can dry, added
-//      up over the batch), and how far off the temperature correction could be
-//      (degrees from the start x SCALE_TEMP_UNCERT_G_PER_C). Graded GOOD / FAIR / POOR. What it can't see: a slow
-//      creep hidden inside a believable drying rate - the end-of-batch zero
-//      check measures that afterwards.
-//   6. The rules (recipe.h): Drying 1 by time; Drying 2 and Finishing by
+//      straight-line trend, every jump believed, all the drift drying can't
+//      explain (rising, or falling too fast - even after the clamp, the truth
+//      is unknown), and how far off the temperature correction could be
+//      (degrees from the start x SCALE_TEMP_UNCERT_G_PER_C). Graded GOOD /
+//      FAIR / POOR. What it can't see: a slow creep hidden inside a believable
+//      drying rate - the end-of-batch zero check measures that afterwards.
+//      The running totals are kept in the Batch, so they're saved with it.
+//   7. The rules (recipe.h): Drying 1 by time; Drying 2 and Finishing by
 //      weight loss, which must hold for 30 min.
-//   7. No scale - none fitted, not calibrated, or missing at START - and
+//   8. No scale - none fitted, not calibrated, or missing at START - and
 //      Drying 2 / Finishing run on time instead. If the scale drops out
 //      mid-batch, time takes over; when it's back, weight does.
-//   8. Settle: after anything that shakes the rack or the reading (START, a
+//   9. Settle: after anything that shakes the rack or the reading (START, a
 //      pause, a fault, a reboot, the scale coming back) weight is ignored for
 //      2 min.
 //
@@ -57,7 +65,8 @@ private:
   void onMinuteWeight(Batch& batch, float grams, uint32_t t);
   void accept(float grams, uint32_t t);
   float tempDiffC(const Batch& batch) const;   // box air now - at the start weight (NAN = unknown)
-  void updateIntegrity(float startG, float tempDiffC);
+  void updateTrend(Batch& batch, float startG);   // noise, drift and the clamp
+  void updateIntegrity(const Batch& batch, float startG, float tempDiffC);
   void checkPhaseEnd(Batch& batch);
   void moveOn(Batch& batch, const char* why);
 
@@ -72,7 +81,10 @@ private:
   uint8_t nSecs_ = 0;
 
   // The accepted minute values: a ring buffer of the last WEIGHT_TREND_MIN.
+  // mins_ is as weighed (temperature-corrected); corr_ is the clamp's total
+  // when that minute came in - the decision value uses mins_ + corr_.
   float    mins_[WEIGHT_TREND_MIN];
+  float    corr_[WEIGHT_TREND_MIN];
   uint32_t minsT_[WEIGHT_TREND_MIN];
   uint8_t  nMins_ = 0;
   uint8_t  nextMin_ = 0;
@@ -81,14 +93,13 @@ private:
   // A jump waiting to be believed.
   float    pendingLevel_ = NAN;
   uint8_t  pendingCount_ = 0;
-  float    jumpsSq_      = 0.0f;    // sum of the squares of every jump believed (for integrity)
   uint32_t jumpAlertUntil_ = 0;     // batch-clock ms
   bool     jumpAlert_    = false;
 
   float lossPct_      = NAN;
   bool  byWeight_     = false;
   float noiseG_       = NAN;        // scatter of the last minutes around their trend
-  float implausibleG_ = 0.0f;       // drift that drying can't explain (rising, or too fast), added up
+  int   reportedTens_ = 0;          // the clamp's total last reported on Serial, in tens of grams
   float integrityPts_ = NAN;
   char  grade_        = '-';
 

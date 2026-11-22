@@ -45,6 +45,7 @@ void Batch::start() {
   batchMs_      = 0;
   startWeightG_ = NAN;   // the two-press start sets it (main.cpp), straight after start()
   startTempC_   = NAN;
+  weigh_        = WeighTotals{};   // all back to 0
   enter(Phase::Drying1);
 }
 
@@ -54,6 +55,7 @@ void Batch::stop() {
   phaseMs_      = 0;
   startWeightG_ = NAN;
   startTempC_   = NAN;
+  weigh_        = WeighTotals{};
   enter(Phase::Ready);
 }
 
@@ -123,7 +125,7 @@ const char* Batch::phaseName(Phase p) {
 
 Batch::Snapshot Batch::snapshot() const {
   // displayPhase() turns PAUSED / FAULT into the drying phase underneath.
-  return Snapshot{ displayPhase(), profile_, phaseMs_, batchMs_, startWeightG_, startTempC_ };
+  return Snapshot{ displayPhase(), profile_, phaseMs_, batchMs_, startWeightG_, startTempC_, weigh_ };
 }
 
 void Batch::restore(const Snapshot& s) {
@@ -141,6 +143,7 @@ void Batch::restore(const Snapshot& s) {
   batchMs_      = s.batchMs;
   startWeightG_ = s.startWeightG;
   startTempC_   = s.startTempC;
+  weigh_        = s.weigh;
   lastUpdate_   = millis();   // don't count the time the power was off
   Serial.printf("Batch: RESUMED after restart - %s, profile %s, %.1f s into the phase\n",
                 phaseName(phase_), PROFILE_NAME[profileIndex(profile_)], phaseMs_ / 1000.0);

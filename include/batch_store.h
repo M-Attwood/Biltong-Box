@@ -5,7 +5,8 @@
 //
 // When it saves:
 //   - straight away when the phase, profile or start weight changes
-//   - every SAVE_PERIOD_MS while drying, to keep the phase time up to date
+//   - every SAVE_PERIOD_MS while drying, to keep the phase time and the
+//     weighing's running totals up to date
 //     (so a power cut loses at most that much time - a minute out of days)
 //   - never if nothing changed (flash wears out with too many writes)
 

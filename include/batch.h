@@ -37,6 +37,16 @@ public:
 
   // The start weight and the box air temperature when it was taken (saved with the batch).
   void setStartWeight(float grams, float tempC) { startWeightG_ = grams; startTempC_ = tempC; }
+
+  // The weighing's running totals (progress.cpp). They live here so they're
+  // saved with the batch: a power cut mustn't wipe what the weighing has learned.
+  struct WeighTotals {
+    float fallCorrG    = 0.0f;   // grams added back: falls faster than meat can dry
+    float implausibleG = 0.0f;   // all drift that drying can't explain (for integrity)
+    float jumpsSq      = 0.0f;   // sum of the squares of the jumps believed (for integrity)
+  };
+  WeighTotals&       weighTotals()       { return weigh_; }   // Progress changes them...
+  const WeighTotals& weighTotals() const { return weigh_; }   // ...everyone else only reads
   void setSpeed(uint16_t times)    { speed_ = times; }          // bench speed-up, 1 = real time
 
   // Read-only views for the rest of the program (LEDs, later the dashboard).
@@ -63,6 +73,7 @@ public:
     uint32_t batchMs;        // time since START (pauses included, power-off time not)
     float    startWeightG;   // the meat's weight at the start (NAN = not taken)
     float    startTempC;     // the box air temperature at that moment (NAN = not known)
+    WeighTotals weigh;       // the weighing's running totals
   };
   Snapshot snapshot() const;
   void     restore(const Snapshot& s);   // call once, after begin(), with what was saved
@@ -80,5 +91,6 @@ private:
   uint32_t lastUpdate_ = 0;
   float    startWeightG_ = NAN;
   float    startTempC_   = NAN;
+  WeighTotals weigh_;
   uint16_t speed_        = 1;
 };

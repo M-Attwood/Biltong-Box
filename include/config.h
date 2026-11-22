@@ -114,9 +114,12 @@ constexpr float    WEIGHT_JUMP_PCT         = 0.3f;                  // ...or thi
 constexpr uint8_t  WEIGHT_JUMP_CONFIRM_MIN = 5;
 constexpr uint32_t WEIGHT_JUMP_ALERT_MS    = 60UL * 60UL * 1000UL;  // the WEIGHT_JUMP alert stays up 1 h
 // Plausible drying: meat only gets LIGHTER, and no faster than this. A trend
-// outside that is the scale (creep, slipping), and it's counted against integrity.
+// outside that is the scale (creep, slipping): it's counted against integrity, and
+// a fall that's too fast is clamped (the impossible part added back, progress.h).
 constexpr float    DRY_RATE_MAX_PCT_H      = 2.5f;                  // % of the start weight per hour, at most
 constexpr float    DRY_RISE_MAX_PCT_H      = 0.05f;                 // a rise smaller than this is just noise
+constexpr float    DRIFT_SURE_SE           = 2.0f;                  // ...and only beyond this many standard errors of
+                                                                    // the trend: a wobbly mount isn't drift
 // Temperature: the scale reads LESS when it's warmer. The 2026-11-20 quick
 // test (empty rack) measured -5.1 g per C of box air, with no lag behind the
 // air, and the weight came back as it cooled. Weight progress takes that back
