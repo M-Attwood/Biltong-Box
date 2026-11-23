@@ -17,11 +17,20 @@ Versions are `BOX.SOFTWARE.FIX` (see [CHANGELOG.md](CHANGELOG.md)). What's next,
 | Batch history overlay | Compare past batches' curves on one chart, to tune towards "the same every time" |
 | Batch summary message | "Done: 4.1 days, 52 % lost, average 27.6 °C, 7.2 kWh". Energy from how long the heater ran |
 | Smarter "done" forecast | Fit the drying curve's real shape (it slows down), and learn from past batches |
+| Learn from the batch logs | Every batch is logged a minute at a time. Use them to suggest phase lengths per profile, tighten the no-scale fallback hours, track the scale's drift, and report energy per batch |
 | Case-hardening watch | If the weight loss stalls early, lower the fan and let the humidity rise |
 | Over-the-air updates | Update the firmware over Wi-Fi without opening the electronics box |
 
 ## Later: box 2 (2.0)
 Ideas for the next physical build, parked until box 1 has done a few batches.
+
+### Lessons from box 1
+| Improvement | Why: what box 1 showed |
+|---|---|
+| **Better drainage.** A sloped floor or drip funnel into a drain fitting with a water trap, and a catch bottle outside | Batch 1: phase 1 drips a lot. The puddle keeps the air damp, and it's a hygiene problem. The drilled hole on box 1 is a stopgap |
+| **A sturdier scale mount.** A rigid metal bracket on a frame (not the tub wall), the right spacers for the cell, an overload stop, and the fan on rubber mounts | The batten-in-a-plastic-tub mount flexes and creeps. The firmware needs a drift clamp, jump detection and temperature correction (−5.1 g/°C) to compensate |
+| **A hardware thermal cut-off** (40–45 °C, normally closed) on the heater | A sixth safety layer that needs no software. Required before insulating |
+| **A soldered control board** in place of jumper wires | Box 1's missing shared ground and loose jumpers cost bench time |
 
 ---
 

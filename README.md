@@ -245,6 +245,26 @@ Every feature is tested on the bench before it's trusted in a batch. [`LATER.md`
 
 ---
 
+## Learning from every batch
+
+Every batch is a data set:
+- **What's logged:** a row every minute, to the box's own flash, with air temperature, humidity, weight, % lost, the weighing's integrity grade, heater and fan output, and every event and warning.
+- **How much is kept:** the last 30 batches. Each one downloads from the dashboard as a CSV.
+
+That record is how Droog gets better the more it's used:
+
+| What the logs feed | What improves |
+|---|---|
+| **The "done around" forecast.** Today it fits the live weight curve. Past batches of the same profile will teach it the real shape of the drying curve, which slows down as the meat dries | prediction accuracy |
+| **PI tuning.** The tune and check tests fit a model of the box from logged step responses and recommend new gains | temperature control |
+| **Phase lengths.** How long each phase really took, per profile, sets better phase times and better fallback hours for running without a scale | consistency, from batch to batch |
+| **Scale corrections.** The temperature drift (−5.1 g/°C so far) and the end-of-batch zero check, measured over real batches | weighing accuracy |
+| **Energy per batch,** worked out from how long the heater ran | running cost |
+
+The logging, the downloads and the PC analysis tools are built. Using past batches to learn the drying curve and the phase times is next on the [roadmap](ROADMAP.md).
+
+---
+
 ## Hardware
 
 | Part | Role |
@@ -317,9 +337,22 @@ For Wi-Fi and phone alerts, create `firmware/include/secrets.h` yourself. It's i
 |---|---|
 | **1.0.0** | Box 1, the first real batch |
 | **1.1.0** | No fixed fan ceiling, an adaptive humidity controller, the Under the hood page with live settings |
-| **2.0.0** | The next box ([roadmap](ROADMAP.md)) |
+| **2.0.0** | The next box, built on what box 1 taught (below) |
 
 See [CHANGELOG.md](CHANGELOG.md) for the details.
+
+### What box 2 will improve
+- **Better drainage.**
+  - Batch 1 showed that phase 1 drips a lot, and the puddle keeps the air damp.
+  - Box 2 gets a sloped floor or drip funnel into a proper drain fitting, with a water trap and a catch bottle outside the box.
+  - On box 1, the drilled hole is a stopgap.
+- **A sturdier scale mount.**
+  - Box 2 gets a rigid metal mount for the load cell, fixed to a frame instead of a wooden batten in a flexible plastic wall.
+  - It also gets an overload stop, and the fan on rubber mounts.
+  - Less drift and fewer jumps mean the weight-based "done" can be trusted sooner, and the firmware's corrections have less to fix.
+- **A hardware thermal cut-off** on the heater, before any insulation goes on.
+- **A soldered control board** in place of jumper wires.
+- **More in the [roadmap](ROADMAP.md):** a viewing window, an internal stir fan, insulation.
 
 ## Licence
 
