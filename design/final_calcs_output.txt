@@ -1,0 +1,73 @@
+
+==============================================================================
+1. HEAT LOSS OF THE BARE TUB
+==============================================================================
+Wall U = 3.69 W/m2K, mean area 1.58 m2, x1.15 for holes/lid seam -> UA = 6.7 W/K
+Heater: 4 x 1 ohm in series = 4 ohm -> 36.0 W at 12.0 V (32.5 W at 11.4 V), 3.00 A, 9.0 W per resistor (18 % of its 50 W rating)
+
+==============================================================================
+2. HEAT LIFT: box temperature with the heater at 100 % (worst-case supply)
+==============================================================================
+room                         phase       target    box  lift fan m3/h box RH
+Cold room, winter (16C/60%)  P1 surface    23.0   17.2   1.2     10.0    76%
+Cold room, winter (16C/60%)  P2 drying     28.0   17.9   1.9     10.0    66%
+Cold room, winter (16C/60%)  P3 finish     25.0   18.7   2.7     10.0    56%
+Cool room (18C/60%)          P1 surface    23.0   19.2   1.2     10.0    74%
+Cool room (18C/60%)          P2 drying     28.0   19.9   1.9     10.0    65%
+Cool room (18C/60%)          P3 finish     25.0   20.7   2.7     10.0    55%
+Typical room (20C/55%)       P1 surface    23.0   21.2   1.2     10.0    67%
+Typical room (20C/55%)       P2 drying     28.0   21.9   1.9     10.0    59%
+Typical room (20C/55%)       P3 finish     25.0   22.7   2.7     10.0    51%
+Warm room (22C/55%)          P1 surface    23.0   23.0   1.0     10.0    66%  target held
+Warm room (22C/55%)          P2 drying     28.0   23.9   1.9     10.0    58%
+Warm room (22C/55%)          P3 finish     25.0   24.7   2.7     10.0    50%
+Summer room (26C/65%)        P1 surface    23.0   room already warm enough: heater mostly off
+Summer room (26C/65%)        P2 drying     28.0   27.9   1.9     10.0    65%
+Summer room (26C/65%)        P3 finish     25.0   room already warm enough: heater mostly off
+(fan held at the 10 m3/h cap from box_calcs; it can go to ~26 m3/h to pull RH down further, at the cost of ~1 C)
+
+==============================================================================
+3. STUCK-ON HEATER (MOSFET shorted, code dead) - box air, no meat
+==============================================================================
+Room 26 C: fan stalled  31.4 C | fan still running  28.2 C   (PLAN limit: never above 35 C)
+Room 30 C: fan stalled  35.4 C | fan still running  32.2 C   (PLAN limit: never above 35 C)
+-> no box-air cut-off needed: the bare tub cannot hold enough heat to get dangerous.
+
+==============================================================================
+4. HEATER PLATE TEMPERATURE (each resistor on its own 100 x 150 x 3 mm plate)
+==============================================================================
+Box 20.0 C -> plate ~  47 C, resistor body ~  51 C
+Box 28.0 C -> plate ~  55 C, resistor body ~  59 C
+Box 31.0 C -> plate ~  58 C, resistor body ~  62 C
+70 C cut-off trips between 65 and 75 C -> margin at 28 C box: 10 K (it only opens if the heater is covered or airflow is blocked)
+
+==============================================================================
+5. FAN (Arctic P8 PWM PST on top, blowing up)
+==============================================================================
+Need 15 m3/h (10 m3/h x SF 1.5). Operating point 26.1 m3/h at 6.5 Pa -> 1.7x the need
+Holes: 2 x 72 mm intakes (81 cm2) + 1 x 72 mm exhaust, all fly-screened
+
+==============================================================================
+6. LOAD CELL (one 20 kg bar cell, rack only)
+==============================================================================
+Rack: board 0.76 kg + 12 hooks + bolts = 1.05 kg; 12 big strips 5.72 kg -> 6.77 kg; x2 for hands while hanging strips = 13.5 kg
+Safe overload 30 kg -> SF 2.2
+  Core datasheet worst case                    :   20 g over 5 C -> +-0.8 points, +-150 min
+  DESIGN_CALCS assumption (0.05 % FS)          :    5 g over 5 C -> +-0.2 points, +-38 min
+  worst case + step-11 temperature calibration :    5 g over 5 C -> +-0.2 points, +-38 min
+
+==============================================================================
+7. RACK, TRAY AND WALL CLEARANCES (plan view, mm)
+==============================================================================
+Strip envelope 300 W x 205 D; edge gaps 20 mm, face gaps 65 mm
+Board 340 x 235 in 450 x 345 inside: 55 mm each side, 55 mm front/back
+Strips to side walls 75 mm, to the door 70 mm, to the hot resistors 25 mm
+Tray 325 x 262 catches drips with 13 mm spare left/right, 29 mm front/back
+Top batten 42x19 flat, 450 mm span, 13.5 kg mid: deflection 1.2 mm, stress 5.9 MPa, SF 7 (pine ~40 MPa)
+Hook board 235x19 hung from its centre: 4.5 Nm per half (x2 dynamic) -> 0.32 MPa, SF 126
+
+==============================================================================
+8. POWER
+==============================================================================
+Heater 3.00 A + fan 0.08 + logic 0.15 + relay 0.04 = 3.27 A -> 65 % of the 12 V 5 A brick, 65 % of the 5 A breaker
+MOSFET loss 0.05 W (no heatsink). Relay contacts: 3.0 A of 10 A at 28 V DC. Cut-off switches only the relay coil: 76 mA of its 100 mA DC rating.

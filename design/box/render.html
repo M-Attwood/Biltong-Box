@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Smart biltong box - render</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:linear-gradient(#f3f1ec,#dcd8cf);font-family:Arial,Helvetica,sans-serif}
+#ui{position:absolute;top:12px;left:12px;display:flex;gap:8px;flex-wrap:wrap}
+#ui button{padding:8px 14px;border:1px solid #888;border-radius:6px;background:#fff;font-size:14px;cursor:pointer}
+#ui button.on{background:#333;color:#fff}
+#hint{position:absolute;bottom:10px;left:12px;color:#555;font-size:12px}
+canvas{display:block}
+</style></head><body>
+<div id="ui"><button id="bDoor">Door</button><button id="bExp">Exploded</button><button id="bMeat" class="on">Meat</button></div>
+<div id="hint">Drag to orbit, scroll to zoom, right-drag to pan</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+const P = {"PW": 405, "T": 18, "H": 600, "W_IN": 369, "D_IN": 405, "SEAL": 3, "HOLE": 76, "FAN_Y": 345, "INTAKE_Y": 315, "INTAKE_Z": 130, "YC": 182.5, "BOARD_W": 330, "BOARD_D": 240, "COLS": [-120, -40, 40, 120], "ROWS": [-90, 0, 90], "CELL_L": 80, "CELL_T": 12.7, "CELL_Y0": 170.0, "Z_CELL_BOT": 565.3, "Z_BOARD_BOT": 543.3, "TRAY_L": 325, "TRAY_W": 262, "TRAY_H": 63, "HTR_W": 330, "HTR_H": 230, "HTR_T": 20, "HTR_SP": 18, "HTR_Z0": 80, "WIN_D": 102, "WIN_Z": 250, "ACR": 150, "LATCH_Z": [150, 450], "ENC": {"w": 197, "d": 112, "h": 63, "y0": 10}};
+const scene = new THREE.Scene();
+const cam = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 10, 9000);
+const R = new THREE.WebGLRenderer({antialias: true, alpha: true});
+R.setPixelRatio(Math.min(devicePixelRatio, 2)); R.setSize(innerWidth, innerHeight);
+R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.outputEncoding = THREE.sRGBEncoding;
+document.body.appendChild(R.domElement);
+const ctl = new THREE.OrbitControls(cam, R.domElement);
+ctl.target.set(0, 330, 0); cam.position.set(860, 780, 1320); ctl.enableDamping = true; ctl.update();
+scene.add(new THREE.HemisphereLight(0xffffff, 0xb5ac9c, 0.8));
+const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(600, 1500, 1000); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, {left: -1100, right: 1100, top: 1400, bottom: -500, near: 100, far: 4500});
+sun.shadow.camera.updateProjectionMatrix(); scene.add(sun);
+const fill = new THREE.DirectionalLight(0xffffff, 0.25); fill.position.set(-800, 500, 600); scene.add(fill);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), new THREE.ShadowMaterial({opacity: 0.2}));
+ground.rotation.x = -Math.PI / 2; ground.position.y = -6; ground.receiveShadow = true; scene.add(ground);
+
+// box coordinates: x across, y = depth from the carcass front, z = height
+const V = (x, y, z) => new THREE.Vector3(x - P.PW / 2, z, P.D_IN / 2 - y);
+function wood(vertical, rep) {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#dcb983'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 90; i++) {
+    g.strokeStyle = 'rgba(120,80,35,' + (0.05 + Math.random() * 0.12) + ')'; g.lineWidth = 0.5 + Math.random() * 1.5;
+    const p = Math.random() * 256, j = () => p + 8 * Math.random() - 4; g.beginPath();
+    if (vertical) { g.moveTo(p, 0); g.bezierCurveTo(j(), 85, j(), 170, j(), 256); }
+    else { g.moveTo(0, p); g.bezierCurveTo(85, j(), 170, j(), 256, j()); }
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
+  if (rep) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); }
+  return new THREE.MeshStandardMaterial({map: t, roughness: 0.78});
+}
+const M = {
+  woodV: wood(true), woodH: wood(false), woodXV: wood(true, 1 / 640), woodXH: wood(false, 1 / 640),
+  metal: new THREE.MeshStandardMaterial({color: 0xcdd1d5, metalness: 0.35, roughness: 0.45}),
+  foil: new THREE.MeshStandardMaterial({color: 0xe4e6e8, metalness: 0.3, roughness: 0.4, side: THREE.DoubleSide}),
+  dark: new THREE.MeshStandardMaterial({color: 0x1e1f21, roughness: 0.55}),
+  grey: new THREE.MeshStandardMaterial({color: 0x9b9c99, roughness: 0.6}),
+  seal: new THREE.MeshStandardMaterial({color: 0x161616, roughness: 0.9}),
+  pad: new THREE.MeshStandardMaterial({color: 0xd9541e, roughness: 0.7}),
+  mesh: new THREE.MeshStandardMaterial({color: 0x2b2b2b, transparent: true, opacity: 0.55, side: THREE.DoubleSide}),
+  acrylic: new THREE.MeshStandardMaterial({color: 0xd4ecf7, transparent: true, opacity: 0.25, roughness: 0.05}),
+  pcb: new THREE.MeshStandardMaterial({color: 0x2e7d4f, roughness: 0.6}),
+};
+const parts = [];
+function reg(obj, ex) { obj.userData.base = obj.position.clone(); obj.userData.ex = new THREE.Vector3(ex[0], ex[1], ex[2]); parts.push(obj); scene.add(obj); return obj; }
+function bx(w, h, d, mat, pos) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.copy(pos); m.castShadow = m.receiveShadow = true; return m; }
+function holed(w, h, t, holes, mat) {
+  const s = new THREE.Shape(); s.moveTo(0, 0); s.lineTo(w, 0); s.lineTo(w, h); s.lineTo(0, h); s.lineTo(0, 0);
+  for (const o of holes) { const p = new THREE.Path(); p.absarc(o.x, o.y, o.r, 0, Math.PI * 2, true); s.holes.push(p); }
+  const m = new THREE.Mesh(new THREE.ExtrudeGeometry(s, {depth: t, bevelEnabled: false, curveSegments: 48}), mat);
+  m.castShadow = m.receiveShadow = true; return m;
+}
+
+// ---- sides with intake holes, screens and guards
+const sides = {};
+for (const sgn of [-1, 1]) {
+  const g = new THREE.Group();
+  const m = holed(P.D_IN, P.H, P.T, [{x: P.INTAKE_Y, y: P.INTAKE_Z, r: P.HOLE / 2}], M.woodXV);
+  m.rotation.y = Math.PI / 2; m.position.set(sgn < 0 ? -P.PW / 2 : P.PW / 2 - P.T, 0, P.D_IN / 2); g.add(m);
+  const c0 = V(P.PW / 2, P.INTAKE_Y, P.INTAKE_Z);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(46, 40), M.mesh); disc.rotation.y = Math.PI / 2;
+  disc.position.set(sgn * (P.PW / 2 + 1), c0.y, c0.z); g.add(disc);
+  for (const r of [38, 24, 10]) { const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 1.4, 8, 48), M.metal); ring.rotation.y = Math.PI / 2; ring.position.set(sgn * (P.PW / 2 + 3), c0.y, c0.z); g.add(ring); }
+  sides[sgn] = reg(g, [sgn * 240, 0, 0]);
+}
+// hinge (left) and latch bodies (right)
+const pin = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, P.H - 10, 16), M.metal);
+pin.position.set(-P.PW / 2 - 3, P.H / 2, P.D_IN / 2 + P.SEAL / 2); sides[-1].add(pin);
+sides[-1].add(bx(1, P.H - 10, 13, M.metal, new THREE.Vector3(-P.PW / 2 - 0.6, P.H / 2, P.D_IN / 2 - 6.5)));
+for (const z of P.LATCH_Z) {
+  sides[1].add(bx(3, 16, 40, M.metal, new THREE.Vector3(P.PW / 2 + 1.5, z, P.D_IN / 2 - 26)));
+  sides[1].add(bx(2.5, 10, 34, M.metal, new THREE.Vector3(P.PW / 2 + 4.3, z, P.D_IN / 2 - 6)));
+}
+// ---- roof (fan hole), floor, back
+const roof = holed(P.W_IN, P.D_IN, P.T, [{x: P.W_IN / 2, y: P.FAN_Y, r: P.HOLE / 2}], M.woodXH);
+roof.rotation.x = -Math.PI / 2; roof.position.set(-P.PW / 2 + P.T, P.H - P.T, P.D_IN / 2); reg(roof, [0, 200, 0]);
+reg(bx(P.W_IN, P.T, P.D_IN, M.woodH, V(P.PW / 2, P.D_IN / 2, P.T / 2)), [0, -130, 0]);
+reg(bx(P.PW, P.H, P.T, M.woodV, V(P.PW / 2, P.D_IN + P.T / 2, P.H / 2)), [0, 0, -320]);
+// ---- fan
+const fan = new THREE.Group();
+const fr = holed(80, 80, 25, [{x: 40, y: 40, r: 38}], M.dark); fr.rotation.x = -Math.PI / 2; fr.position.set(-40, 0, 40); fan.add(fr);
+const hub = new THREE.Mesh(new THREE.CylinderGeometry(15, 15, 14, 32), M.dark); hub.position.y = 12; fan.add(hub);
+for (let i = 0; i < 7; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(24, 1.2, 13), M.dark); const a = i / 7 * Math.PI * 2; b.position.set(Math.cos(a) * 25, 12, Math.sin(a) * 25); b.rotation.set(0.5, -a, 0); fan.add(b); }
+const fm = new THREE.Mesh(new THREE.CircleGeometry(40, 40), M.mesh); fm.rotation.x = -Math.PI / 2; fm.position.y = 0.3; fan.add(fm);
+fan.position.copy(V(P.PW / 2, P.FAN_Y, P.H)); reg(fan, [0, 330, 0]);
+// ---- electronics box with OLED, LEDs, button
+const enc = new THREE.Group();
+enc.add(bx(P.ENC.w, P.ENC.h, P.ENC.d, M.grey, new THREE.Vector3(0, P.ENC.h / 2, 0)));
+enc.add(bx(P.ENC.w + 1, 2, P.ENC.d + 1, M.dark, new THREE.Vector3(0, P.ENC.h - 6, 0)));
+const zf = P.ENC.d / 2 + 0.6, x0 = -P.ENC.w / 2;
+const oc = document.createElement('canvas'); oc.width = 256; oc.height = 128; const og = oc.getContext('2d');
+og.fillStyle = '#000'; og.fillRect(0, 0, 256, 128); og.fillStyle = '#7fe3ff'; og.font = 'bold 30px Arial'; og.fillText('DRYING 2', 10, 36);
+og.font = '26px Arial'; og.fillText('25.6°C   48%', 10, 76); og.fillText('lost 31 / 52%', 10, 112);
+const ot = new THREE.CanvasTexture(oc); ot.encoding = THREE.sRGBEncoding;
+enc.add(bx(31, 18, 1, M.dark, new THREE.Vector3(x0 + 33.5, 38, zf)));
+const oled = new THREE.Mesh(new THREE.PlaneGeometry(27, 14), new THREE.MeshBasicMaterial({map: ot})); oled.position.set(x0 + 33.5, 38, zf + 0.7); enc.add(oled);
+[0x2ecc40, 0xffc400, 0xffc400, 0xffc400, 0x2f7bff, 0xff3b30].forEach((c, i) => {
+  const l = new THREE.Mesh(new THREE.SphereGeometry(2.6, 16, 12), new THREE.MeshStandardMaterial({color: c, emissive: c, emissiveIntensity: i === 0 || i === 2 ? 0.9 : 0.12}));
+  l.position.set(x0 + 65 + 15 * i, 22, zf); enc.add(l); });
+const btn = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 6, 28), M.dark); btn.rotation.x = Math.PI / 2; btn.position.set(x0 + 170, 34, zf + 2); enc.add(btn);
+enc.position.copy(V(P.PW / 2, P.ENC.y0 + P.ENC.d / 2, P.H)); reg(enc, [0, 430, 0]);
+reg(bx(30, 5, 14, M.pcb, V(P.PW - 60, 15, P.H + 2.5)), [0, 200, 0]);
+// ---- door seal
+const seal = new THREE.Group(); const zs = P.D_IN / 2 + 1.7;
+seal.add(bx(P.PW - 8, 10, 3.4, M.seal, new THREE.Vector3(0, P.H - 9, zs)));
+seal.add(bx(P.PW - 8, 10, 3.4, M.seal, new THREE.Vector3(0, 9, zs)));
+seal.add(bx(10, P.H - 8, 3.4, M.seal, new THREE.Vector3(-P.PW / 2 + 9, P.H / 2, zs)));
+seal.add(bx(10, P.H - 8, 3.4, M.seal, new THREE.Vector3(P.PW / 2 - 9, P.H / 2, zs)));
+reg(seal, [0, 0, 120]);
+// ---- door (pivots on the hinge at its left edge)
+const door = new THREE.Group(); const dz = P.SEAL / 2, wz = P.H - P.WIN_Z;
+const dp = holed(P.PW, P.H, P.T, [{x: P.PW / 2, y: wz, r: P.WIN_D / 2}], M.woodXV); dp.position.set(0, 0, dz); door.add(dp);
+door.add(bx(P.ACR, P.ACR, 3, M.acrylic, new THREE.Vector3(P.PW / 2, wz, dz + P.T + 1.6)));
+for (const sx of [-1, 1]) for (const sy of [-1, 1]) { const s = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 2, 12), M.metal); s.rotation.x = Math.PI / 2; s.position.set(P.PW / 2 + sx * 65, wz + sy * 65, dz + P.T + 3.6); door.add(s); }
+for (const z of P.LATCH_Z) door.add(bx(3, 14, 10, M.metal, new THREE.Vector3(P.PW + 1.5, z, dz + 9)));
+door.add(bx(1, P.H - 10, 13, M.metal, new THREE.Vector3(-0.6, P.H / 2, dz + 6.5)));
+door.add(bx(14, 6, 8, M.dark, new THREE.Vector3(P.PW - 63, P.H + 3, dz + 9)));
+door.position.set(-P.PW / 2, 0, P.D_IN / 2 + P.SEAL / 2); reg(door, [0, 0, 320]);
+// ---- rack: load cell, hook board, hooks, meat
+const rack = new THREE.Group(), meat = new THREE.Group();
+rack.add(bx(P.CELL_T, P.CELL_T, P.CELL_L, M.metal, V(P.PW / 2, P.CELL_Y0 + P.CELL_L / 2, P.Z_CELL_BOT + P.CELL_T / 2)));
+rack.add(bx(P.BOARD_W, P.T, P.BOARD_D, M.woodH, V(P.PW / 2, P.YC, P.Z_BOARD_BOT + P.T / 2)));
+const lens = [330, 280, 300, 250, 345, 270, 310, 260, 290, 320, 240, 350]; let k = 0;
+for (const c of P.COLS) for (const r of P.ROWS) {
+  const h = new THREE.Group();
+  const sh = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 50, 10), M.metal); sh.position.set(-10, 25, 0); h.add(sh);
+  const u = new THREE.Mesh(new THREE.TorusGeometry(10, 2.4, 8, 20, Math.PI), M.metal); u.rotation.z = Math.PI; h.add(u);
+  h.rotation.y = Math.PI / 2; h.position.copy(V(P.PW / 2 + c, P.YC + r, P.Z_BOARD_BOT - 50)); rack.add(h);
+  const L = lens[k++ % 12]; const col = new THREE.Color().setHSL(0.01 + 0.012 * (k % 3), 0.62, 0.17 + 0.02 * (k % 4));
+  const s = bx(60, L, 24, new THREE.MeshStandardMaterial({color: col, roughness: 0.9}), V(P.PW / 2 + c, P.YC + r, P.Z_BOARD_BOT - 54 - L / 2));
+  s.rotation.y = (k % 5 - 2) * 0.05; meat.add(s);
+}
+rack.add(meat); reg(rack, [0, 90, 0]);
+// ---- heater tray on the back wall
+const htr = new THREE.Group(); const hy = P.D_IN - P.HTR_SP - P.HTR_T, hzc = P.T + P.HTR_Z0 + P.HTR_H / 2;
+htr.add(bx(P.HTR_W, P.HTR_H, 2, M.metal, V(P.PW / 2, hy + 1, hzc)));
+for (const s of [-1, 1]) {
+  htr.add(bx(P.HTR_W, 2, P.HTR_T, M.metal, V(P.PW / 2, hy + P.HTR_T / 2, hzc + s * (P.HTR_H / 2 - 1))));
+  htr.add(bx(2, P.HTR_H, P.HTR_T, M.metal, V(P.PW / 2 + s * (P.HTR_W / 2 - 1), hy + P.HTR_T / 2, hzc)));
+  htr.add(bx(100, 100, 2, M.pad, V(P.PW / 2 + s * 80, hy + 3.5, hzc)));
+  for (const t of [-1, 1]) htr.add(bx(30, 30, P.HTR_SP, M.woodH, V(P.PW / 2 + s * (P.HTR_W / 2 - 25), P.D_IN - P.HTR_SP / 2, hzc + t * (P.HTR_H / 2 - 25))));
+}
+reg(htr, [0, 0, -160]);
+// ---- foil drip tray
+const tray = new THREE.Group();
+tray.add(bx(P.TRAY_L, 1.5, P.TRAY_W, M.foil, V(P.PW / 2, P.YC, P.T + 1)));
+for (const s of [-1, 1]) {
+  tray.add(bx(P.TRAY_L, P.TRAY_H, 1.5, M.foil, V(P.PW / 2, P.YC + s * P.TRAY_W / 2, P.T + P.TRAY_H / 2)));
+  tray.add(bx(1.5, P.TRAY_H, P.TRAY_W, M.foil, V(P.PW / 2 + s * P.TRAY_L / 2, P.YC, P.T + P.TRAY_H / 2)));
+}
+reg(tray, [0, -65, 0]);
+for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const f = new THREE.Mesh(new THREE.CylinderGeometry(13, 13, 6, 20), M.dark); f.position.set(sx * (P.PW / 2 - 35), -3, sz * (P.D_IN / 2 - 35)); scene.add(f); }
+
+// ---- controls
+let doorT = 0, doorK = 0, exT = 0, exK = 0;
+const q = new URLSearchParams(location.hash.slice(1));
+if (q.has('door')) doorT = doorK = 1;
+if (q.has('exploded')) { exT = exK = 1; cam.position.set(1650, 1450, 2550); ctl.target.set(0, 420, 0); }
+if (q.has('nomeat')) meat.visible = false;
+if (q.has('noui')) { document.getElementById('ui').style.display = 'none'; document.getElementById('hint').style.display = 'none'; }
+const $ = id => document.getElementById(id);
+function sync() { $('bDoor').classList.toggle('on', doorT === 1); $('bExp').classList.toggle('on', exT === 1); $('bMeat').classList.toggle('on', meat.visible); }
+$('bDoor').onclick = () => { doorT = 1 - doorT; sync(); };
+$('bExp').onclick = () => { exT = 1 - exT; sync(); };
+$('bMeat').onclick = () => { meat.visible = !meat.visible; sync(); };
+sync();
+function tick() {
+  requestAnimationFrame(tick);
+  doorK += (doorT - doorK) * 0.08; exK += (exT - exK) * 0.08;
+  door.rotation.y = -doorK * 1.95;
+  for (const p of parts) p.position.copy(p.userData.base).addScaledVector(p.userData.ex, exK);
+  ctl.update(); R.render(scene, cam);
+}
+tick();
+addEventListener('resize', () => { cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); R.setSize(innerWidth, innerHeight); });
+</script></body></html>

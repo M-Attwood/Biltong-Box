@@ -1,12 +1,18 @@
-.pio
-.vscode/.browse.c_cpp.db*
-.vscode/c_cpp_properties.json
-.vscode/launch.json
-.vscode/ipch
+# Droog - what stays out of git
+
+# Your Wi-Fi name, password and phone topic. Create it yourself (the README
+# shows its three lines). Never commit it.
+firmware/include/secrets.h
+
+# PlatformIO's build output and editor files (firmware/.gitignore has more)
+firmware/.pio/
+
+# Raw and private files
+photos/
+*.zip
+SBM Code/
+.claude/
 
 # Python
 __pycache__/
-
-# Your Wi-Fi name and password (step 13). Never commit this file:
-# create include/secrets.h yourself (the README shows its 3 lines).
-include/secrets.h
+*.pyc

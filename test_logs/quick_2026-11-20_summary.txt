@@ -1,0 +1,9 @@
+QUICK test, heater cap 60 %. 179 rows over 30 min; row spacing 10 s (longest gap 10 s); reboots 0; rows without a turning fan 0
+Fan: 1020 rpm typical at 20 %
+Base (heater off): 25.81 C
+Heat step: +0.61 C in 10 min, still rising +0.052 C/min at the end (the box would level off around +2.7 C)
+PI step (aim 27.16 C): heater moved between 52 and 60 %, last 2 min 26.98 C (-0.18 from the aim)
+Cool step: 27.09 -> 26.83 C in 5 min
+Scale: -8.1 g average, noise +-0.1 g between rows
+
+VERDICT: WORKS - the menu, heater, PI, log and fetch all did their job. Ready for the overnight tune test.

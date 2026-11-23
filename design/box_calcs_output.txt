@@ -1,0 +1,130 @@
+
+==============================================================================
+1. MEAT AND BOX
+==============================================================================
+Biggest strip 2.5 x 6 x 30 cm = 477 g. Typical 250 g.
+Hooks: 3 rods x 4 = 12. Typical strips: 3.00 kg, all big strips: 5.72 kg -> capacity factor 2.29
+Hook span 335 mm, rack 359 W x 300 D mm -> wall clearance 20 mm sides, 20 mm front/back
+Inside  400 W x 340 D x 680 H mm = 92.5 L
+Outside 424 x 364 x 704 mm (+40 mm each way with 20 mm foam)
+     0-  70 mm  heater bay (plate on 25 mm stand-offs, top of resistors at 43 mm)
+    70-  95 mm  drip tray on 15x15 aluminium angle runners
+    95- 130 mm  gap: strip tips to tray
+   130- 530 mm  meat (strips up to 35 cm + stretch)
+   530- 580 mm  hooks + rods
+   580- 680 mm  load cell + rigid hanger bar under the roof
+  zones total 680 mm vs inside height 680 mm OK
+
+==============================================================================
+2. WALL HEAT LOSS (indoors)
+==============================================================================
+bare 12 mm ply  : U = 3.02 W/m2K, UA = 4.69 W/K (mean area 1.35 m2, x1.15 for leaks)
+20 mm foam + ply: U = 1.11 W/m2K, UA = 1.72 W/K (mean area 1.35 m2, x1.15 for leaks)
+
+==============================================================================
+3. HEAT + AIRFLOW NEEDED, per room and phase
+==============================================================================
+
+--- BARE PLYWOOD ---
+room                         phase       heat W  wall  vent latent fan m3/h
+Cold room, winter (16C/60%)  P1 surface    69.1  32.8  15.6   20.6      6.8
+Cold room, winter (16C/60%)  P2 drying     87.4  56.3  17.4   13.8      4.5
+Cold room, winter (16C/60%)  P3 finish     54.2  42.2   6.5    5.5      2.2
+Cool room (18C/60%)          P1 surface    58.9  23.5  14.8   20.6      9.0
+Cool room (18C/60%)          P2 drying     79.8  46.9  19.1   13.8      5.9
+Cool room (18C/60%)          P3 finish     45.5  32.8   7.2    5.5      3.1
+Typical room (20C/55%)       P1 surface    44.5  14.1   9.9   20.5     10.0  capped, RH 60 %
+Typical room (20C/55%)       P2 drying     68.3  37.5  17.0   13.8      6.6
+Typical room (20C/55%)       P3 finish     34.9  23.5   5.9    5.5      3.6
+Warm room (22C/55%)          P1 surface    28.4   4.7   3.3   20.5     10.0  capped, RH 66 %
+Warm room (22C/55%)          P2 drying     61.4  28.1  19.4   13.9     10.0  capped, RH 46 %
+Warm room (22C/55%)          P3 finish     27.8  14.1   8.2    5.6      8.3
+Summer room (26C/65%)        P1 surface    room is warmer than target: heater off
+Summer room (26C/65%)        P2 drying     29.5   9.4   6.4   13.7     10.0  capped, RH 65 %
+Summer room (26C/65%)        P3 finish     room is warmer than target: heater off
+
+--- INSULATED ---
+room                         phase       heat W  wall  vent latent fan m3/h
+Cold room, winter (16C/60%)  P1 surface    48.3  12.0  15.6   20.6      6.8
+Cold room, winter (16C/60%)  P2 drying     51.8  20.6  17.4   13.8      4.5
+Cold room, winter (16C/60%)  P3 finish     27.4  15.5   6.5    5.5      2.2
+Cool room (18C/60%)          P1 surface    44.0   8.6  14.8   20.6      9.0
+Cool room (18C/60%)          P2 drying     50.1  17.2  19.1   13.8      5.9
+Cool room (18C/60%)          P3 finish     24.7  12.0   7.2    5.5      3.1
+Typical room (20C/55%)       P1 surface    35.6   5.2   9.9   20.5     10.0  capped, RH 60 %
+Typical room (20C/55%)       P2 drying     44.6  13.8  17.0   13.8      6.6
+Typical room (20C/55%)       P3 finish     20.0   8.6   5.9    5.5      3.6
+Warm room (22C/55%)          P1 surface    25.5   1.7   3.3   20.5     10.0  capped, RH 66 %
+Warm room (22C/55%)          P2 drying     43.5  10.3  19.4   13.9     10.0  capped, RH 46 %
+Warm room (22C/55%)          P3 finish     18.9   5.2   8.2    5.6      8.3
+Summer room (26C/65%)        P1 surface    room is warmer than target: heater off
+Summer room (26C/65%)        P2 drying     23.5   3.4   6.4   13.7     10.0  capped, RH 65 %
+Summer room (26C/65%)        P3 finish     room is warmer than target: heater off
+
+==============================================================================
+4. HEATER OPTIONS (resistors in parallel on an aluminium plate)
+==============================================================================
+3 x 15R: 5.00 ohm,  28.8 W (26.0 W at 11.4 V), heater 2.4 A, whole box 2.63 A,  9.6 W per resistor
+    insulated: lift  3.2 K -> holds 28 C down to a 24.8 C room; in a 16 C room the box sits at 19.2 C
+    bare     : lift  1.8 K -> holds 28 C down to a 26.2 C room; in a 16 C room the box sits at 17.8 C
+4 x 15R: 3.75 ohm,  38.4 W (34.7 W at 11.4 V), heater 3.2 A, whole box 3.43 A,  9.6 W per resistor
+    insulated: lift  5.4 K -> holds 28 C down to a 22.6 C room; in a 16 C room the box sits at 21.4 C
+    bare     : lift  3.1 K -> holds 28 C down to a 24.9 C room; in a 16 C room the box sits at 19.1 C
+3 x 10R: 3.33 ohm,  43.2 W (39.0 W at 11.4 V), heater 3.6 A, whole box 3.83 A, 14.4 W per resistor
+    insulated: lift  6.6 K -> holds 28 C down to a 21.4 C room; in a 16 C room the box sits at 22.6 C
+    bare     : lift  3.7 K -> holds 28 C down to a 24.3 C room; in a 16 C room the box sits at 19.7 C
+4 x 10R: 2.50 ohm,  57.6 W (52.0 W at 11.4 V), heater 4.8 A, whole box 5.03 A, 14.4 W per resistor
+    insulated: lift  9.9 K -> holds 28 C down to a 18.1 C room; in a 16 C room the box sits at 25.9 C
+    bare     : lift  5.6 K -> holds 28 C down to a 22.4 C room; in a 16 C room the box sits at 21.6 C
+
+Plate temperature at full power (free convection 7 + radiation 7.3 W/m2K, both faces):
+  150 mm plate, 38.4 W:   60 K above box air -> ~ 88 C
+  150 mm plate, 57.6 W:   90 K above box air -> ~118 C
+  200 mm plate, 38.4 W:   34 K above box air -> ~ 62 C
+  200 mm plate, 57.6 W:   50 K above box air -> ~ 78 C
+
+Fail-ON (MOSFET shorted, software dead), warm 26 C room: box air = room + P/UA
+  38.4 W insulated:  48.3 C  -> the 45 C air cut-off IS needed
+  38.4 W bare     :  34.2 C  -> the 45 C air cut-off not reached
+  57.6 W insulated:  59.5 C  -> the 45 C air cut-off IS needed
+  57.6 W bare     :  38.3 C  -> the 45 C air cut-off not reached
+Warm-up 18 -> 23 C, 38.4 W insulated: ~0.8 h
+Warm-up 18 -> 23 C, 38.4 W bare: ~1.2 h
+
+==============================================================================
+5. FAN (roof, blowing up)
+==============================================================================
+Most airflow needed: 10.0 m3/h x SF 1.5 = 15.0 m3/h
+Arctic P8 PWM PST : operating point  32.8 m3/h at  3.5 Pa [OK]
+Arctic P8 Max     : operating point  55.1 m3/h at  9.8 Pa [OK]
+Intake slots: 4 x 120 x 30 mm = 144 cm2 gross (3.8x the fan's blade area)
+
+==============================================================================
+6. STRUCTURE
+==============================================================================
+Rod 6 mm 304SS, span 347 mm, 1.91 kg spread: deflection 0.83 mm, stress 38.3 MPa, SF  5.4
+Rod 8 mm 304SS, span 347 mm, 1.91 kg spread: deflection 0.26 mm, stress 16.2 MPa, SF 12.7
+Hanging load: rack 1.1 kg + all-big-strips 5.72 kg = 6.82 kg; x2 for pushing while hooking = 13.6 kg
+Roof (12 mm ply, 200 mm strip, 13.6 kg at mid-span): deflection 0.92 mm, stress  3.0 MPa, SF 10.1
+Hanger bar 20x20x1.6 Al, 185 mm arms, 6.8 kg at each end: tip deflection 0.30 mm, stress 18.4 MPa, SF  8.1
+Twisting load on the cell: one side only loaded 2.4 Nm; a 5 kg hand push on a rack corner 8.8 Nm -> hook strips on with the rack OUT of the box, on the bench
+
+==============================================================================
+7. LOAD CELL (one straight bar cell under the roof)
+==============================================================================
+bar 10 kg (with hook)   :   280 uV/kg, noise 0.18 g rms, zero drift    5 g / 10 C, safe overload   15 kg -> SF  1.1
+bar 20 kg + hanger bar  :   140 uV/kg, noise 0.36 g rms, zero drift   10 g / 10 C, safe overload   30 kg -> SF  2.2
+4 x 50 kg under the box :    14 uV/kg, noise 3.57 g rms, zero drift  100 g / 10 C, safe overload  300 kg -> SF 22.0
+Medium profile loses 1300 g. Error on 'done' for a ~5 C swing, as % points of the starting weight and as hours late/early at the end (8 g/h):
+  one 20 kg bar cell, hanging (5 g drift)             : +-0.2 points, +- 0.6 h
+  4 x 50 kg under the box (50 g drift)                : +-2.0 points, +- 6.2 h
+  4 x 50 kg + drips sitting in the tray (50 + 100 g)  : +-6.0 points, +-18.8 h
+Note: % lost is a RATIO, so a constant sensitivity error (e.g. strips hung off-centre) cancels; only zero drift matters.
+
+==============================================================================
+8. POWER SUPPLY / FUSE
+==============================================================================
+3 x 15R: 2.63 A total -> PSU >= 3.3 A, fuse ~3.6 A
+4 x 15R: 3.43 A total -> PSU >= 4.3 A, fuse ~4.6 A
+3 x 10R: 3.83 A total -> PSU >= 4.8 A, fuse ~5.2 A
+4 x 10R: 5.03 A total -> PSU >= 6.3 A, fuse ~6.8 A

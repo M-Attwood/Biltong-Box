@@ -1,0 +1,28 @@
+OK   gap from the longest strip to the drip-tray rim: 24.8 mm (min 20)
+OK   hook board to side walls: 19.5 mm (min 15)
+OK   strips to side walls: 34.5 mm (min 25)
+OK   strips to the door: 80.0 mm (min 50)
+OK   back row of strips to the heater tray: 82.0 mm (min 60)
+OK   fan hole to the roof's rear edge: 22.0 mm (min 15)
+OK   cable hole C1 to the load cell: 20.0 mm (min 10)
+OK   cable hole C1 to the fan hole: 27.0 mm (min 10)
+OK   intake hole above the drip-tray rim: 11.0 mm (min 5)
+OK   intake hole in front of the heater tray: 14.0 mm (min 5)
+OK   load-cell bolts clear of the enclosure: 104.0 mm (min 20)
+OK   drip tray fits the width: 44.0 mm (min 20)
+OK   18 AWG red left over: 600.0 mm (min 0)
+OK   18 AWG black left over: 650.0 mm (min 0)
+INFO inside 369 x 405 x 564 mm = 84 L, outside 405 x 444 x 600 mm
+INFO heat loss UA = 3.7 W/K (18 mm pine, U = 2.51 W/m2K)
+INFO 16 C room, main drying, heater flat out: box 21.8 C
+INFO 20 C room, main drying, heater flat out: box 25.8 C
+INFO 26 C room, main drying, heater flat out: box 28.0 C (28 C target held)
+INFO heater stuck on, 26 C room, empty box: fan dead 42 C, fan running 31 C
+INFO fan through 2 x 76 mm intakes + 76 mm exhaust, all screened: 27 m3/h (need 15)
+INFO rack 1.12 kg + 12 big strips = 6.8 kg; 10 kg cell safe to 15 kg (SF 2.2 static, 1.1 if you lean on it: hang strips gently)
+INFO 18 AWG needed: red 1400 mm, black 1350 mm (bought 2000 each)
+INFO cut lengths: heater pair 1000 mm each, SHT41 350 mm x 4, reed 300 mm x 3; load-cell lead must reach 320 mm, fan lead 330 mm
+OK   BOX-01_assembly.svg: 0 overlapping text pairs
+OK   BOX-02_parts_cutlist.svg: 0 overlapping text pairs
+OK   BOX-03_details.svg: 0 overlapping text pairs
+OK   BOX-04_electronics_wiring.svg: 0 overlapping text pairs

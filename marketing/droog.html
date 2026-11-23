@@ -1,0 +1,353 @@
+<title>Droog Biltong Box</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800;900&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: workshop spec-sheet. Condensed industrial display type, a front-panel status card as the hero object, data set in mono like a readout. */
+:root{
+  --bg:#F7F5F1; --surface:#EEE9E2; --ink:#1E1A18; --muted:#675E58; --line:#DCD5CC;
+  --meat:#7A1F24; --heat:#C27F1F; --ok:#4C7A38; --cool:#3A68A8; --fault:#B83A30;
+  --panel:#211B1B; --panel-ink:#EFE9E2; --panel-muted:#9A8F88;
+  --display:"Big Shoulders Display","Arial Narrow","Roboto Condensed",sans-serif;
+  --body:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,"Cascadia Mono",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#141011; --surface:#1E1819; --ink:#F1ECE6; --muted:#A99E96; --line:#352C2B;
+  --meat:#D96F73; --heat:#E3A54A; --ok:#7DB061; --cool:#73A0DD; --fault:#E5675C;
+  --panel:#0C0909; --panel-ink:#EFE9E2; --panel-muted:#8E837C; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#141011; --surface:#1E1819; --ink:#F1ECE6; --muted:#A99E96; --line:#352C2B;
+  --meat:#D96F73; --heat:#E3A54A; --ok:#7DB061; --cool:#73A0DD; --fault:#E5675C;
+  --panel:#0C0909; --panel-ink:#EFE9E2; --panel-muted:#8E837C; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:17px;line-height:1.6;margin:0}
+.wrap{max-width:1120px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1,h2,h3{font-family:var(--display);font-weight:800;line-height:1;margin:0;text-wrap:balance;letter-spacing:.005em}
+h2{font-size:clamp(34px,5vw,52px);text-transform:uppercase}
+h3{font-size:24px;text-transform:uppercase;letter-spacing:.02em}
+p{margin:0}
+.eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--meat)}
+.lede{color:var(--muted);max-width:60ch}
+section{padding-block:72px;border-top:1px solid var(--line)}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* top bar */
+.top{display:flex;justify-content:space-between;align-items:center;padding-block:20px;gap:12px;flex-wrap:wrap}
+.brand{font-family:var(--display);font-weight:900;font-size:30px;letter-spacing:.06em;text-transform:uppercase}
+.brand span{color:var(--meat)}
+.tag{font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;border:1px solid var(--line);padding:6px 10px;border-radius:999px;color:var(--muted)}
+
+/* hero */
+.hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:48px;align-items:center;padding-block:40px 72px}
+.hero h1{font-size:clamp(56px,9vw,112px);font-weight:900;text-transform:uppercase;line-height:.9}
+.hero h1 em{font-style:normal;color:var(--meat)}
+.hero .lede{font-size:19px;margin-top:22px}
+.stats{display:flex;flex-wrap:wrap;gap:28px;margin-top:34px}
+.stat b{display:block;font-family:var(--display);font-weight:800;font-size:40px;line-height:1}
+.stat small{font-size:13px;color:var(--muted)}
+
+/* front panel */
+.panel{background:var(--panel);color:var(--panel-ink);border-radius:18px;padding:26px;box-shadow:0 1px 0 rgba(255,255,255,.04) inset}
+.panel-head{display:flex;justify-content:space-between;font-family:var(--mono);font-size:12px;color:var(--panel-muted);letter-spacing:.06em;text-transform:uppercase}
+.leds{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:22px 0 24px}
+.led{display:flex;flex-direction:column;align-items:center;gap:8px;font-family:var(--mono);font-size:10px;letter-spacing:.04em;text-transform:uppercase;color:var(--panel-muted);text-align:center}
+.led i{width:16px;height:16px;border-radius:50%;background:#3a3132;display:block}
+.led.on i{background:var(--c)}
+.led.on{color:var(--panel-ink)}
+.led.blink i{background:var(--c);box-shadow:0 0 0 4px color-mix(in srgb,var(--c) 22%,transparent)}
+@media (prefers-reduced-motion:no-preference){.led.blink i{animation:pulse 1.6s ease-in-out infinite}}
+@keyframes pulse{50%{opacity:.35}}
+.read{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#3a3132;border-radius:10px;overflow:hidden}
+.read div{background:var(--panel);padding:14px 16px}
+.read small{display:block;font-size:11px;color:var(--panel-muted);font-family:var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.read b{font-family:var(--mono);font-weight:500;font-size:26px;font-variant-numeric:tabular-nums}
+.bar{height:8px;border-radius:4px;background:#3a3132;margin-top:18px;overflow:hidden}
+.bar span{display:block;height:100%;width:82%;background:#E3A54A;border-radius:4px}
+.bar-label{display:flex;justify-content:space-between;font-family:var(--mono);font-size:12px;color:var(--panel-muted);margin-top:8px}
+.panel-note{font-size:12px;color:var(--panel-muted);margin-top:16px}
+
+/* steps */
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px;margin-top:40px}
+.step .n{font-family:var(--display);font-weight:900;font-size:64px;color:var(--meat);line-height:1}
+.step h3{margin:6px 0 10px}
+.step p{color:var(--muted)}
+
+/* chart */
+.split{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:48px;align-items:center}
+.chart{background:var(--surface);border-radius:16px;padding:18px 18px 8px;overflow-x:auto}
+.chart svg{display:block;width:100%;height:auto;min-width:420px}
+.chart text{font-family:var(--mono);font-size:11px;fill:var(--muted)}
+.chart .tl{font-size:12px;fill:var(--ink)}
+.chart-cap{font-size:13px;color:var(--muted);margin-top:10px}
+.profiles{display:flex;gap:10px;flex-wrap:wrap;margin-top:26px}
+.pill{font-family:var(--mono);font-size:13px;border:1px solid var(--line);border-radius:999px;padding:6px 14px}
+.pill b{color:var(--meat);font-weight:500}
+
+/* phases */
+.phases{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;margin-top:40px;border-radius:14px;overflow:hidden}
+.ph{background:var(--surface);padding:22px 20px}
+.ph .k{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.ph h3{margin:8px 0 14px;font-size:26px}
+.ph dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:14px}
+.ph dt{color:var(--muted)}
+.ph dd{margin:0;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.ph.cur{background:var(--meat);color:#fff}
+.ph.cur .k,.ph.cur dt{color:rgba(255,255,255,.75)}
+
+/* features */
+.feats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin-top:40px;border-top:1px solid var(--line)}
+.feat{padding:26px 24px 28px 0;border-bottom:1px solid var(--line)}
+.feat h3{font-size:22px;margin-bottom:8px}
+.feat p{color:var(--muted);font-size:15px}
+
+/* safety */
+.safety{background:var(--panel);color:var(--panel-ink);border-radius:20px;padding:48px clamp(20px,4vw,48px);display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:40px}
+.safety .eyebrow{color:var(--heat)}
+.safety .lede{color:var(--panel-muted);margin-top:16px}
+.layers{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.layers li{display:grid;grid-template-columns:44px 1fr;gap:14px;align-items:baseline;padding:14px 0;border-bottom:1px solid #3a3132}
+.layers .num{color:var(--heat);font-size:14px}
+.layers b{font-weight:600}
+.layers span{color:var(--panel-muted);font-size:15px;display:block}
+
+/* specs */
+.specs{width:100%;border-collapse:collapse;margin-top:32px;font-size:15px}
+.specs th{text-align:left;font-weight:500;color:var(--muted);padding:13px 24px 13px 0;width:30%;vertical-align:top}
+.specs td{padding:13px 0;border-bottom:1px solid var(--line)}
+.specs tr:first-child td,.specs tr:first-child th{border-top:1px solid var(--line)}
+.specs th{border-bottom:1px solid var(--line)}
+.tablewrap{overflow-x:auto}
+
+footer{padding-block:56px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;align-items:end}
+footer .brand{font-size:56px}
+footer p{color:var(--muted);font-size:14px;max-width:46ch}
+
+@media (max-width:860px){
+  .hero,.split,.safety{grid-template-columns:minmax(0,1fr)}
+  .steps,.feats{grid-template-columns:minmax(0,1fr)}
+  .phases{grid-template-columns:repeat(2,minmax(0,1fr))}
+  section{padding-block:56px}
+}
+@media (max-width:480px){
+  .phases{grid-template-columns:minmax(0,1fr)}
+  .leds{grid-template-columns:repeat(3,1fr);row-gap:16px}
+  .read b{font-size:22px}
+}
+@page{size:A4;margin:12mm 12mm 14mm}
+@media print{
+  html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  :root{padding:0;--bg:#FFFFFF}
+  .stats{gap:22px;flex-wrap:nowrap}
+  .chart text{font-size:14px}
+  .chart .tl{font-size:15px}
+  body{font-size:10.5pt;line-height:1.5}
+  .wrap{max-width:none;padding:0}
+  *{animation:none!important}
+  section{padding-block:26px}
+  h2{font-size:30pt}
+  h3{font-size:15pt}
+  .top{padding-block:0 8px}
+  .hero{grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:28px;padding-block:14px 30px}
+  .hero h1{font-size:54pt}
+  .hero .lede{font-size:12pt}
+  .stat b{font-size:26pt}
+  .panel{padding:18px}
+  .read b{font-size:17pt}
+  .steps{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin-top:20px}
+  .step .n{font-size:38pt}
+  .split{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:26px}
+  .chart svg{min-width:0}
+  .phases{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:20px}
+  .ph{padding:14px}
+  .ph h3{font-size:16pt}
+  .ph dl{font-size:9pt}
+  .feats{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:20px}
+  .feat{padding:14px 16px 16px 0}
+  .feat h3{font-size:13pt}
+  .feat p{font-size:9.5pt}
+  .safety{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);padding:28px;gap:26px}
+  .layers li{padding:9px 0}
+  .specs{font-size:10pt;margin-top:16px}
+  .specs th,.specs td{padding-block:7px}
+  footer{padding-block:24px}
+  footer .brand{font-size:34pt}
+  .hero,.panel,.step,.chart,.ph,.feat,.safety,.layers li,.specs tr,footer,.split>div{break-inside:avoid}
+  h2,.eyebrow{break-after:avoid}
+  .pagebreak{break-before:page}
+}
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="brand">Droog<span>.</span></div>
+    <div class="tag">Smart biltong box · prototype in development</div>
+  </header>
+
+  <div class="hero">
+    <div>
+      <p class="eyebrow">Plug it in · hang it up · walk away</p>
+      <h1 style="margin-top:14px">Biltong on <em>autopilot</em></h1>
+      <p class="lede">Droog is a drying box that holds the climate, weighs the meat and tells you when it's done. Wet, medium or dry, the same every batch, from up to 10&nbsp;kg of meat.</p>
+      <div class="stats">
+        <div class="stat"><b class="num">10&nbsp;kg</b><small>per batch</small></div>
+        <div class="stat"><b class="num">3</b><small>dryness profiles</small></div>
+        <div class="stat"><b class="num">5</b><small>heater safety layers</small></div>
+        <div class="stat"><b class="num">12&nbsp;V</b><small>inside the box</small></div>
+      </div>
+    </div>
+
+    <div class="panel" role="img" aria-label="Example of the Droog front panel mid-batch: drying phase active, 27.8 degrees, 46 percent humidity, 41 percent weight lost of a 50 percent target">
+      <div class="panel-head"><span>Batch 7 · Medium</span><span>38 h running</span></div>
+      <div class="leds">
+        <div class="led on" style="--c:#7DB061"><i></i>Power</div>
+        <div class="led on" style="--c:#E3A54A"><i></i>Surface</div>
+        <div class="led blink" style="--c:#E3A54A"><i></i>Drying</div>
+        <div class="led" style="--c:#E3A54A"><i></i>Finish</div>
+        <div class="led" style="--c:#73A0DD"><i></i>Done</div>
+        <div class="led" style="--c:#E5675C"><i></i>Fault</div>
+      </div>
+      <div class="read">
+        <div><small>Air</small><b>27.8 °C</b></div>
+        <div><small>Humidity</small><b>46 %</b></div>
+        <div><small>Weight</small><b>5.43 kg</b></div>
+        <div><small>Lost</small><b>41 %</b></div>
+      </div>
+      <div class="bar"><span></span></div>
+      <div class="bar-label"><span>41 % of 50 % target</span><span>done ≈ Sun 04:00</span></div>
+      <p class="panel-note">Example readings for illustration.</p>
+    </div>
+  </div>
+
+  <section>
+    <p class="eyebrow">How it works</p>
+    <h2 style="margin-top:10px">Three steps. Then nothing.</h2>
+    <div class="steps">
+      <div class="step"><div class="n">1</div><h3>Hang it</h3><p>Lift the lid, lift out the six rods, hook on your cured strips and drop the rods back in their notches. Up to 10&nbsp;kg in one go.</p></div>
+      <div class="step"><div class="n">2</div><h3>Pick it</h3><p>Tap the button to choose wet, medium or dry. Hold it to start. Droog weighs the meat and records the starting weight.</p></div>
+      <div class="step"><div class="n">3</div><h3>Forget it</h3><p>Droog runs the heater and fan through each drying phase, tracks the weight as it falls and messages you when the batch is ready.</p></div>
+    </div>
+  </section>
+
+  <section class="pagebreak">
+    <div class="split">
+      <div>
+        <p class="eyebrow">Done means done</p>
+        <h2 style="margin-top:10px">It weighs itself, so it knows</h2>
+        <p class="lede" style="margin-top:18px">The whole box sits on a built-in scale. Biltong is ready when it has lost a set share of its starting weight, so that is what Droog measures. No guessing, no squeezing strips, no cutting one open to check.</p>
+        <p class="lede" style="margin-top:14px">Lifting the lid or pulling the drip tray is detected and ignored, and the weight is re-measured once everything is back in place.</p>
+        <div class="profiles">
+          <span class="pill">Wet <b>45 %</b></span>
+          <span class="pill">Medium <b>52 %</b></span>
+          <span class="pill">Dry <b>62 %</b></span>
+        </div>
+      </div>
+      <div>
+        <div class="chart">
+          <svg id="curve" viewBox="0 0 600 290" role="img" aria-label="Illustrative drying curve: weight lost rises quickly at first then levels off, crossing the wet target near day 2, medium near day 2.5 and dry near day 4">
+            <g id="grid"></g>
+            <path id="area" fill="var(--meat)" fill-opacity=".10"></path>
+            <path id="line" fill="none" stroke="var(--meat)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path>
+            <g id="marks"></g>
+          </svg>
+        </div>
+        <p class="chart-cap">Illustrative drying curve. Real batches vary with cut, thickness and the room.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <p class="eyebrow">The drying recipe</p>
+    <h2 style="margin-top:10px">Four phases, tuned for texture</h2>
+    <p class="lede" style="margin-top:18px">Too hot and it cooks. Too dry and the outside seals hard while the middle stays wet. Droog moves through each phase on its own, using temperature, humidity and weight.</p>
+    <div class="phases">
+      <div class="ph"><div class="k">Phase 1</div><h3>Surface</h3><dl><dt>Air</dt><dd>22–24 °C</dd><dt>Humidity</dt><dd>≤ 60 %</dd><dt>Fan</dt><dd>high</dd><dt>Until</dt><dd>12 h</dd></dl></div>
+      <div class="ph cur"><div class="k">Phase 2</div><h3>Drying</h3><dl><dt>Air</dt><dd>27–28 °C</dd><dt>Humidity</dt><dd>40–50 %</dd><dt>Fan</dt><dd>steady</dd><dt>Until</dt><dd>80 % of target</dd></dl></div>
+      <div class="ph"><div class="k">Phase 3</div><h3>Finishing</h3><dl><dt>Air</dt><dd>≈ 25 °C</dd><dt>Humidity</dt><dd>45–55 %</dd><dt>Fan</dt><dd>gentle</dd><dt>Until</dt><dd>target</dd></dl></div>
+      <div class="ph"><div class="k">Phase 4</div><h3>Done</h3><dl><dt>Heater</dt><dd>off</dd><dt>Fan</dt><dd>low, keeps air moving</dd><dt>You</dt><dd>get a message</dd></dl></div>
+    </div>
+  </section>
+
+  <section class="pagebreak">
+    <p class="eyebrow">Built in</p>
+    <h2 style="margin-top:10px">Smart where it counts</h2>
+    <div class="feats">
+      <div class="feat"><h3>Holds the climate</h3><p>Heater and fan work together to keep temperature and humidity on target, phase by phase.</p></div>
+      <div class="feat"><h3>Never overcooks</h3><p>A hard 35&nbsp;°C ceiling. The meat dries; it never cooks.</p></div>
+      <div class="feat"><h3>Knows its limits</h3><p>On a scorching day it can't cool, so it settles on the best safe settings and tells you, instead of maxing everything out.</p></div>
+      <div class="feat"><h3>Status at a glance</h3><p>Six LEDs on the front show the phase, the profile and any fault. You don't need a phone to know where it's at.</p></div>
+      <div class="feat"><h3>Messages you</h3><p>Phase changes, progress and time left, done, and any problem, sent to your phone over Wi-Fi.</p></div>
+      <div class="feat"><h3>Live dashboard</h3><p>Open it on your phone at home: live readings, charts of the whole batch and history to compare batches.</p></div>
+      <div class="feat"><h3>Rides out power cuts</h3><p>Progress is saved every minute. When power returns, the batch picks up where it left off.</p></div>
+      <div class="feat"><h3>Shrugs off faults</h3><p>Unplug a sensor and Droog carries on safely, flags it, and recovers when it's plugged back in.</p></div>
+      <div class="feat"><h3>Easy to clean</h3><p>The drip tray slides out the front like a drawer. The rods lift out. The lid comes right off.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="safety">
+      <div>
+        <p class="eyebrow">Safety first</p>
+        <h2 style="margin-top:10px">No mains power inside the box</h2>
+        <p class="lede">The only thing that plugs into the wall is a certified 12&nbsp;V power brick. Inside the box, the heater sits behind five independent layers of protection.</p>
+      </div>
+      <ol class="layers">
+        <li><span class="num">01</span><div><b>Self-limiting heater</b><span>PTC elements physically can't run away in temperature.</span></div></li>
+        <li><span class="num">02</span><div><b>Thermal cut-off</b><span>A switch in series that cuts the heat with no software involved.</span></div></li>
+        <li><span class="num">03</span><div><b>Fuse</b><span>Protects the wiring if anything shorts.</span></div></li>
+        <li><span class="num">04</span><div><b>Off by default</b><span>The heater stays off whenever the controller starts, restarts or crashes.</span></div></li>
+        <li><span class="num">05</span><div><b>Software interlocks</b><span>Heat only runs when the fan is spinning, the lid is on and the sensors are healthy.</span></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="pagebreak">
+    <p class="eyebrow">Specifications</p>
+    <h2 style="margin-top:10px">The details</h2>
+    <div class="tablewrap">
+      <table class="specs">
+        <tr><th>Capacity</th><td>5–10&nbsp;kg wet meat · 6 rods · about 80 strips</td></tr>
+        <tr><th>Interior</th><td class="num">≈ 60 × 45 × 80 cm (W × D × H)</td></tr>
+        <tr><th>Cabinet</th><td>Sealed exterior plywood · lift-off lid · slide-out drip tray · fly-screened vents</td></tr>
+        <tr><th>Heating</th><td>2 × 50&nbsp;W self-limiting PTC elements · 35&nbsp;°C ceiling</td></tr>
+        <tr><th>Airflow</th><td>140&nbsp;mm variable-speed fan with speed monitoring</td></tr>
+        <tr><th>Sensing</th><td>Temperature and humidity · built-in scale · lid and tray detection</td></tr>
+        <tr><th>Profiles</th><td>Wet (≈ 45&nbsp;%) · Medium (≈ 52&nbsp;%) · Dry (≈ 62&nbsp;%) weight loss, adjustable</td></tr>
+        <tr><th>Typical batch</th><td>3–5 days, depending on profile, cut and room</td></tr>
+        <tr><th>Controls</th><td>One button · 6-LED status row · Wi-Fi dashboard</td></tr>
+        <tr><th>Alerts</th><td>Phone notifications for phases, progress, done and faults</td></tr>
+        <tr><th>Power</th><td>12&nbsp;V DC from a certified mains power brick</td></tr>
+        <tr><th>Where it lives</th><td>Pantry, garage or sheltered porch</td></tr>
+      </table>
+    </div>
+  </section>
+
+  <footer>
+    <div class="brand">Droog<span>.</span></div>
+    <p>Droog is a smart biltong box in development. The first prototype is being built now. Specifications may change as testing continues.</p>
+  </footer>
+</div>
+
+<script>
+(function(){
+  const X0=50,X1=580,Y0=250,Y1=24, TMAX=120, LMAX=70;
+  const x=t=>X0+(X1-X0)*t/TMAX, y=l=>Y0-(Y0-Y1)*l/LMAX;
+  const L=t=>70*(1-Math.exp(-t/45));
+  const NS='http://www.w3.org/2000/svg';
+  const el=(n,a,txt)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);if(txt!=null)e.textContent=txt;return e;};
+  const g=document.getElementById('grid');
+  [0,20,40,60].forEach(v=>{g.appendChild(el('line',{x1:X0,x2:X1,y1:y(v),y2:y(v),stroke:'var(--line)','stroke-width':1}));g.appendChild(el('text',{x:X0-8,y:y(v)+4,'text-anchor':'end'},v+'%'));});
+  for(let d=0;d<=5;d++){g.appendChild(el('text',{x:x(d*24),y:Y0+20,'text-anchor':'middle'},'day '+d));}
+  let p='';for(let t=0;t<=TMAX;t+=2){p+=(t?'L':'M')+x(t).toFixed(1)+' '+y(L(t)).toFixed(1);}
+  document.getElementById('line').setAttribute('d',p);
+  document.getElementById('area').setAttribute('d',p+'L'+x(TMAX)+' '+Y0+'L'+X0+' '+Y0+'Z');
+  const m=document.getElementById('marks');
+  [['Wet',45],['Medium',52],['Dry',62]].forEach(([n,v])=>{
+    const t=-45*Math.log(1-v/70);
+    m.appendChild(el('line',{x1:X0,x2:X1,y1:y(v),y2:y(v),stroke:'var(--muted)','stroke-width':1,'stroke-dasharray':'4 4'}));
+    m.appendChild(el('circle',{cx:x(t),cy:y(v),r:5,fill:'var(--meat)',stroke:'var(--surface)','stroke-width':2}));
+    m.appendChild(el('text',{class:'tl',x:X0+6,y:y(v)-6},n+' '+v+'% · day '+(t/24).toFixed(1)));
+  });
+})();
+</script>
