@@ -18,12 +18,17 @@ struct PhaseTargets {
   uint8_t fanStartPct;   // where the fan starts when the phase begins
 };
 
-// One row per drying phase, in order. The fan numbers are for the strong
-// PVA080G12Q: about 20 % already moves the ~9 CFM the box needs.
+// One row per drying phase, in order: the DEFAULTS. The live values are in
+// `live.recipe` (settings.h) and can be changed on the Under the hood page.
+// The fan numbers are for the strong PVA080G12Q: about 20 % already moves the
+// ~9 CFM the box needs. v1.1.0: no fan ceiling (100 % everywhere). Batch 1
+// showed phase 1 drips a lot and the air stays damp; the fan controller's dry
+// cap (climate_control.h), not a fixed ceiling, is what guards against
+// case-hardening.
 //                                 temp   rhLow  rhHigh  fanMin fanMax fanStart
-constexpr PhaseTargets RECIPE_DRYING1   { 23.0f, 50.0f, 60.0f,   20,    60,    30 };  // surface dry
-constexpr PhaseTargets RECIPE_DRYING2   { 27.5f, 40.0f, 50.0f,   20,    50,    25 };  // main drying
-constexpr PhaseTargets RECIPE_FINISHING { 25.0f, 45.0f, 55.0f,   20,    40,    20 };  // let the middle catch up
+constexpr PhaseTargets RECIPE_DRYING1   { 23.0f, 50.0f, 60.0f,   20,   100,    30 };  // surface dry
+constexpr PhaseTargets RECIPE_DRYING2   { 27.5f, 40.0f, 50.0f,   20,   100,    25 };  // main drying
+constexpr PhaseTargets RECIPE_FINISHING { 25.0f, 45.0f, 55.0f,   20,   100,    20 };  // let the middle catch up
 
 // ---- When each phase ends (PLAN section 5) ----
 // With a working scale:
@@ -38,14 +43,8 @@ constexpr uint8_t  DRYING2_GOAL_PCT = 80;
 constexpr uint16_t NO_SCALE_DRYING2_HOURS[PROFILE_COUNT]   = { 48,   66,   84 };
 constexpr uint16_t NO_SCALE_FINISHING_HOURS[PROFILE_COUNT] = { 12,   18,   24 };
 
-// The targets for a drying phase, or nullptr ("nothing") for any other phase.
-// Returning a POINTER (an address, written with *) lets us say "there are no
-// targets" with nullptr, which a plain struct can't do.
-inline const PhaseTargets* targetsFor(Batch::Phase p) {
-  switch (p) {
-    case Batch::Phase::Drying1:   return &RECIPE_DRYING1;    // & = "the address of"
-    case Batch::Phase::Drying2:   return &RECIPE_DRYING2;
-    case Batch::Phase::Finishing: return &RECIPE_FINISHING;
-    default:                      return nullptr;
-  }
-}
+// The LIVE targets for a drying phase, or nullptr ("nothing") for any other
+// phase. Returning a POINTER (an address, written with *) lets us say "there
+// are no targets" with nullptr, which a plain struct can't do. It's in
+// settings.cpp, next to the live values it points at.
+const PhaseTargets* targetsFor(Batch::Phase p);

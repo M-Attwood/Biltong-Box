@@ -33,19 +33,28 @@ public:
   // 80 % or 60 % for a while. Anti-windup then works against the REAL limit.
   void setOutMax(float outMax);
 
+  // New gains while running (the Under the hood page). Bumpless: the integral
+  // is adjusted so the output doesn't jump just because Kp changed.
+  void setTuning(float kp, float tiSeconds);
+
   float output() const { return output_; }
   float pTerm() const  { return p_; }          // for the debug print
   float iTerm() const  { return integral_; }
+  float error() const  { return error_; }      // the last step's aim - measured
+  float outMax() const { return outMax_; }     // the ceiling right now
+  float kp() const     { return kp_; }
+  float tiSeconds() const { return ti_; }
   bool  atMax() const  { return output_ >= outMax_; }
   bool  atMin() const  { return output_ <= outMin_; }
 
 private:
-  const float kp_;
-  const float ti_;
+  float       kp_;                   // not const: the Under the hood page can retune them
+  float       ti_;
   const float outMin_;
   float       outMax_;          // not const: the heater's time limits move it (setOutMax)
 
   float integral_    = 0.0f;
+  float error_       = 0.0f;
   float p_           = 0.0f;
   float output_      = 0.0f;
   bool  starting_    = true;    // the next update() should start from startOutput_

@@ -7,9 +7,12 @@
 //
 //   READY      heater off, fan off
 //   drying     heater: PI loop on the air temperature, every 10 s on a 10 s average
-//              fan:    humidity band, a step every 2 min on a 2 min average.
-//                      Temperature comes first: it won't speed up for humidity
-//                      while the heater is maxed and the air is too cold.
+//              fan:    humidity controller, a decision every 2 min on a 2 min
+//                      average and its trend: faster steps while the humidity
+//                      keeps climbing, and a dry cap when the air gets too dry
+//                      (v1.1.0, see runFanBand). Temperature comes first: it
+//                      won't speed up for humidity while the heater is maxed
+//                      and the air is too cold.
 //              warnings: "out of reach" checks every 2 min (warnings.h)
 //   PAUSED     heater off, fan FAN_PAUSED_PCT; drying settings and warnings kept for the resume
 //   FAULT      heater off, fan by fault: sensor -> FAN_SENSOR_FAULT_PCT, stall/over-temp -> 100 %
@@ -44,6 +47,17 @@ public:
   void setDebug(bool on) { debug_ = on; }            // print every PI and fan step ('p' key)
   bool debug() const     { return debug_; }
 
+  // For the Under the hood page.
+  const PiController& pi() const { return heaterPi_; }
+  float       avgTempC() const    { return lastAvgC_; }   // the PI's latest 10 s average (NAN = none yet)
+  float       avgRh() const       { return lastAvgRh_; }  // the fan's latest 2 min average
+  float       rhTrend() const     { return trendRh_; }    // %RH moved since the decision before (+ = climbing)
+  uint8_t     fanUpStep() const   { return upStep_; }
+  uint8_t     fanDownStep() const { return downStep_; }
+  bool        dryCapOn() const    { return dryCapOn_; }
+  uint8_t     dryCapPct() const   { return dryCapPct_; }
+  const char* fanDecision() const { return fanWhy_; }     // the last decision, in words
+
 private:
   void runDrying(Batch::Phase phase, const ClimateSensor& climate, bool heaterAllowed);
   void runHeaterPi(const PhaseTargets& t, bool heaterAllowed);
@@ -67,6 +81,17 @@ private:
   Averager rhAvg_;                  // 2 min, for the fan band
   float    lastAvgC_  = NAN;        // the latest averages, for the warnings
   float    lastAvgRh_ = NAN;
+
+  // The fan controller's memory (v1.1.0): see runFanBand().
+  float       prevRh_    = NAN;           // the decision before's average, for the trend
+  float       trendRh_   = NAN;           // %RH moved since then (+ = climbing)
+  uint8_t     upStep_    = FAN_STEP_PCT;  // the next step up (doubles while it keeps climbing)
+  uint8_t     downStep_  = FAN_STEP_PCT;  // the next step down (doubles while it keeps falling)
+  int8_t      lastMove_  = 0;             // the last decision: +1 up, -1 down, 0 held
+  bool        dryCapOn_  = false;         // too dry: the fan may not go above dryCapPct_
+  uint8_t     dryCapPct_ = 100;
+  const char* fanWhy_    = "waiting for the first average";
+  void resetFanController();
 
   // The PI's output can never exceed the heater's real limit - see anti-windup.
   // It starts at HEATER_MAX_PCT; update() moves it with the heater's time limits.

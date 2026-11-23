@@ -4,6 +4,13 @@
 #pragma once
 #include <Arduino.h>
 
+// --- Version: BOX.SOFTWARE.FIX ---
+// First number = the box (a new build is a new number), second = a big
+// software change, third = a bug fix. Shown in the dashboard's footer.
+//   1.0.0  batch 1 (box 1)
+//   1.1.0  no fan ceiling, the adaptive fan controller, the Under the hood page
+constexpr const char* FW_VERSION = "1.1.0";
+
 // --- Door switch (Mini reed module, KY-021) ---
 // The reed sits on the tub's rim and the magnet on its lid, which is the door.
 // The module's resistor pulls the pin HIGH; the magnet closes the reed and
@@ -98,10 +105,19 @@ constexpr float    HEATER_KP          = 20.0f;          // % heat per C below th
 constexpr float    HEATER_TI_S        = 15.0f * 60.0f;  // integral time: 15 min
 constexpr uint8_t  HEATER_PI_SAMPLES  = 10;             // one PI step per 10 samples = every 10 s
 
-// Fan humidity band. Every 2 min: average RH above the band -> fan up a step,
-// below -> down a step, inside -> leave it. Always within the phase's fan range.
-constexpr uint8_t  FAN_STEP_PCT        = 2;      // % per step
-constexpr uint16_t FAN_STEP_SAMPLES    = 120;    // one step per 120 samples = every 2 min, on their average
+// Fan humidity controller (v1.1.0). Every 2 min, on the 2-min average humidity
+// and its TREND (how far it moved since the last decision):
+//   above the band  -> fan up; while it keeps climbing the step doubles
+//                      (2 -> 4 -> 8 -> 16 %), back to 2 once it stops rising
+//   inside the band -> hold
+//   below the band  -> fan down (faster while it keeps falling), and a DRY CAP:
+//                      the fan can't go above it again until the humidity is
+//                      back over the middle of the band (dry air = case-hardening)
+// The steps and the period are defaults: the Under the hood page can change them.
+constexpr uint8_t  FAN_STEP_PCT        = 2;      // the smallest step, %
+constexpr uint8_t  FAN_STEP_MAX_PCT    = 16;     // the biggest, after doubling
+constexpr uint16_t FAN_STEP_SAMPLES    = 120;    // one decision per 120 samples = every 2 min, on their average
+constexpr float    FAN_TREND_RH        = 0.3f;   // moved more than this %RH since last time = "still climbing/falling"
 constexpr float    FAN_TEMP_PRIORITY_C = 0.5f;   // heater maxed AND this far below the aim: the fan may
                                                  // not speed up for humidity (temperature comes first)
 

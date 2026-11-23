@@ -2,9 +2,14 @@
 
 #include "web_dashboard.h"
 #include "web_page.h"
+#include "web_hood.h"
+#include "web_css.h"
+#include "config.h"
+#include "watchdog.h"
 #include "faults.h"
 #include "warnings.h"
 #include "recipe.h"
+#include "settings.h"
 #include <WiFi.h>
 #include <LittleFS.h>
 #include <cstdarg>   // va_list: functions that take "any number of arguments", like printf
@@ -81,17 +86,26 @@ bool safeLogName(const String& name) {
 
 void WebDashboard::begin() {
   lock_ = xSemaphoreCreateMutex();
-  if (lock_ == nullptr) {
+  cmds_ = xQueueCreate(8, sizeof(WebCmd));   // up to 8 changes waiting for loop()
+  if (lock_ == nullptr || cmds_ == nullptr) {
     Serial.println("Dashboard: OFF - not enough memory");
+    lock_ = nullptr;
     return;
   }
 
   // Which function answers which address. [this] lets the little unnamed
   // functions ("lambdas") call this object's own handlers.
-  server_.on("/",          HTTP_GET, [this] { handlePage(); });
-  server_.on("/api/now",   HTTP_GET, [this] { handleNow(); });
-  server_.on("/api/files", HTTP_GET, [this] { handleFiles(); });
-  server_.on("/log",       HTTP_GET, [this] { handleLog(); });
+  server_.on("/",                   HTTP_GET,  [this] { handlePage(); });
+  server_.on("/hood",               HTTP_GET,  [this] { handleHood(); });
+  server_.on("/droog.css",          HTTP_GET,  [this] { handleCss(); });
+  server_.on("/api/now",            HTTP_GET,  [this] { handleNow(); });
+  server_.on("/api/tech",           HTTP_GET,  [this] { handleTech(); });
+  server_.on("/api/settings",       HTTP_GET,  [this] { handleSettings(); });
+  server_.on("/api/files",          HTTP_GET,  [this] { handleFiles(); });
+  server_.on("/log",                HTTP_GET,  [this] { handleLog(); });
+  server_.on("/api/control",        HTTP_POST, [this] { handleControl(); });
+  server_.on("/api/set",            HTTP_POST, [this] { handleSet(); });
+  server_.on("/api/settings/reset", HTTP_POST, [this] { handleReset(); });
   server_.onNotFound([this] { server_.send(404, "text/plain", "Not here. Try /"); });
 
   // Priority 1, core 0. Serving is mostly waiting on the network, which lets
@@ -100,14 +114,28 @@ void WebDashboard::begin() {
   Serial.println("Dashboard: ON - http://biltong.local (or the IP address 'n' shows)");
 }
 
-void WebDashboard::publish(const DashState& s) {
+void WebDashboard::publish(const DashState& s, const TechState& t) {
   if (lock_ == nullptr) return;
   // Take the mutex (wait at most 5 ms: the web task only ever holds it for a
   // copy), swap in the new readings, give it back.
   if (xSemaphoreTake(lock_, pdMS_TO_TICKS(5)) == pdTRUE) {
     state_ = s;
+    tech_  = t;
     xSemaphoreGive(lock_);
   }
+}
+
+bool WebDashboard::takeCommand(WebCmd& c) {
+  // Wait 0 ticks: loop() just looks in the mailbox and carries on if it's empty.
+  return cmds_ != nullptr && xQueueReceive(cmds_, &c, 0) == pdTRUE;
+}
+
+bool WebDashboard::snapshot(DashState& s, TechState* t) {
+  if (xSemaphoreTake(lock_, pdMS_TO_TICKS(100)) != pdTRUE) return false;
+  s = state_;                        // our own copies: loop() can publish again straight away
+  if (t) *t = tech_;
+  xSemaphoreGive(lock_);
+  return true;
 }
 
 void WebDashboard::taskEntry(void* self) {
@@ -129,20 +157,19 @@ void WebDashboard::handlePage() {
 
 void WebDashboard::handleNow() {
   DashState s;
-  if (xSemaphoreTake(lock_, pdMS_TO_TICKS(100)) != pdTRUE) {
+  if (!snapshot(s)) {
     server_.send(503, "text/plain", "busy");
     return;
   }
-  s = state_;                        // our own copy: loop() can publish again straight away
-  xSemaphoreGive(lock_);
 
   const uint8_t p = profileIndex(s.profile);
   JsonOut j(json_, sizeof(json_));
   j.open();
+  j.text("version",      FW_VERSION);
   j.text("phase",        Batch::phaseName(s.phase));
   j.text("dryingPhase",  Batch::phaseName(s.dryingPhase));
   j.text("profile",      PROFILE_NAME[p]);
-  j.integer("targetPct", PROFILE_LOSS[p]);
+  j.integer("targetPct", profileLoss(s.profile));
   j.integer("batchNo",   s.batchNo);
   j.number("batchHours", s.batchHours, 2);
   j.integer("speed",     s.speed);
@@ -173,8 +200,8 @@ void WebDashboard::handleNow() {
 
   // The recipe (recipe.h), so the charts can draw each phase's aim and band
   // and the phase cards can show the targets. It never changes while running.
-  j.integer("drying1Hours",   DRYING1_HOURS);
-  j.integer("drying2GoalPct", DRYING2_GOAL_PCT);
+  j.number("drying1Hours",   live.drying1Hours, 1);     // floats: a read can't be caught half-written
+  j.number("drying2GoalPct", live.drying2GoalPct, 0);
   j.key("recipe");
   j.raw("[");
   const Batch::Phase phases[3] = { Batch::Phase::Drying1, Batch::Phase::Drying2, Batch::Phase::Finishing };
@@ -247,4 +274,243 @@ void WebDashboard::handleLog() {
   server_.sendHeader("Cache-Control", "no-store");
   server_.streamFile(f, "text/csv");  // sent in chunks straight from flash
   f.close();
+}
+
+// ---------- Under the hood (v1.1.0) ----------
+
+void WebDashboard::handleHood() {
+  server_.send_P(200, "text/html; charset=utf-8", HOOD_PAGE);
+}
+
+void WebDashboard::handleCss() {
+  server_.sendHeader("Cache-Control", "max-age=600");   // the browser may keep it 10 min
+  server_.send_P(200, "text/css; charset=utf-8", DROOG_CSS);
+}
+
+void WebDashboard::replyJson(int code, const char* json) {
+  server_.sendHeader("Cache-Control", "no-store");
+  server_.send(code, "application/json", json);
+}
+
+void WebDashboard::replyError(int code, const char* why) {
+  JsonOut j(json_, sizeof(json_));
+  j.open();
+  j.boolean("ok", false);
+  j.text("error", why);
+  j.close();
+  replyJson(code, json_);
+}
+
+bool WebDashboard::queueCommand(const WebCmd& c) {
+  return xQueueSend(cmds_, &c, 0) == pdTRUE;   // 0 = don't wait: a full mailbox answers "busy"
+}
+
+void WebDashboard::handleTech() {
+  DashState s;
+  TechState t;
+  if (!snapshot(s, &t)) {
+    server_.send(503, "text/plain", "busy");
+    return;
+  }
+
+  JsonOut j(json_, sizeof(json_));
+  j.open();
+  // The box itself. ESP.* and WiFi.* just read the chip: safe from this task.
+  j.text("version",      FW_VERSION);
+  j.text("built",        __DATE__ " " __TIME__);   // when this firmware was compiled
+  j.text("chip",         ESP.getChipModel());
+  j.integer("chipRev",   ESP.getChipRevision());
+  j.integer("cpuMHz",    ESP.getCpuFreqMHz());
+  j.integer("flashMB",   ESP.getFlashChipSize() / (1024UL * 1024UL));
+  j.integer("psramKB",   ESP.getPsramSize() / 1024UL);
+  j.integer("heapKB",    ESP.getFreeHeap() / 1024UL);
+  j.integer("heapMinKB", ESP.getMinFreeHeap() / 1024UL);   // the lowest it has been since boot
+  j.integer("uptimeS",   static_cast<long>(s.uptimeS));
+  j.text("restart",      Watchdog::lastResetReason());
+  j.text("mode",         s.mode);
+  j.text("ip",           WiFi.localIP().toString().c_str());
+  j.integer("rssi",      WiFi.RSSI());
+  j.integer("channel",   WiFi.channel());
+  j.integer("fsUsedKB",  static_cast<long>(LittleFS.usedBytes() / 1024));
+  j.integer("fsTotalKB", static_cast<long>(LittleFS.totalBytes() / 1024));
+  j.integer("batchNo",   s.batchNo);
+
+  // Climate and the heater's PI loop
+  j.text("sensor",      t.sensor);
+  j.number("tempC",     s.tempC, 2);
+  j.number("rh",        s.rh, 1);
+  j.number("avgTempC",  t.avgTempC, 2);
+  j.number("aimC",      s.aimC, 1);
+  j.number("piError",   t.piError, 2);
+  j.number("piP",       t.piP, 1);
+  j.number("piI",       t.piI, 1);
+  j.number("piOut",     t.piOut, 1);
+  j.number("piCeiling", t.piCeiling, 0);
+  j.number("piKp",      t.piKp, 1);
+  j.number("piTiS",     t.piTiS, 0);
+
+  // Heater
+  j.integer("heaterAsked",     t.heaterAsked);
+  j.integer("heaterEffective", t.heaterEffective);
+  j.integer("heaterApplied",   s.heaterPct);
+  j.integer("heaterLimit",     s.heaterLimitPct);
+  j.boolean("heaterPinOn",     t.heaterPinOn);
+  j.text("heaterBlock",        s.heaterBlock);
+  j.number("topUsedS",  t.topUsedS, 0);
+  j.number("topMaxS",   t.topMaxS, 0);
+  j.boolean("topHeld",  t.topHeld);
+  j.number("highUsedS", t.highUsedS, 0);
+  j.number("highMaxS",  t.highMaxS, 0);
+  j.boolean("highHeld", t.highHeld);
+
+  // Fan and its humidity controller
+  j.integer("fanPct",      s.fanPct);
+  j.integer("fanRpm",      s.fanRpm);
+  j.integer("fanRawRpm",   t.fanRawRpm);
+  j.boolean("fanStalled",  t.fanStalled);
+  j.integer("fanMin",      t.fanMin);
+  j.integer("fanMax",      t.fanMax);
+  j.number("rhLow",        s.rhLow, 0);
+  j.number("rhHigh",       s.rhHigh, 0);
+  j.number("avgRh",        t.avgRh, 1);
+  j.number("rhTrend",      t.rhTrend, 1);
+  j.integer("fanUpStep",   t.fanUpStep);
+  j.integer("fanDownStep", t.fanDownStep);
+  j.boolean("dryCapOn",    t.dryCapOn);
+  j.integer("dryCapPct",   t.dryCapPct);
+  j.text("fanDecision",    t.fanDecision);
+
+  // Scale and weighing
+  j.text("scaleStatus",        t.scaleStatus);
+  j.boolean("scaleCalibrated", t.scaleCalibrated);
+  j.integer("scaleRaw",        static_cast<long>(t.scaleRaw));
+  j.integer("scaleZero",       static_cast<long>(t.scaleZero));
+  j.number("gramsPerCount",    t.gramsPerCount, 6);
+  j.number("nowG",             s.nowG, 1);
+  j.number("startG",           s.startG, 1);
+  j.number("startTempC",       t.startTempC, 2);
+  j.number("lossPct",          s.lossPct, 2);
+  j.number("integrityPts",     s.integrityPts, 2);
+  const char grade[2] = { s.grade, '\0' };
+  j.text("grade",              grade);
+  j.boolean("byWeight",        s.byWeight);
+
+  // Batch, the two-press start and the door
+  j.text("phase",           Batch::phaseName(s.phase));
+  j.text("dryingPhase",     Batch::phaseName(s.dryingPhase));
+  j.text("profile",         PROFILE_NAME[profileIndex(s.profile)]);
+  j.integer("targetPct",    profileLoss(s.profile));
+  j.number("batchHours",    s.batchHours, 2);
+  j.number("phaseHours",    t.phaseHours, 2);
+  j.integer("speed",        s.speed);
+  j.text("startStep",       t.startStep);
+  j.text("startPrompt",     t.startPrompt);
+  j.integer("stillBlocks",  t.stillBlocks);
+  j.number("stillSpread",   t.stillSpread, 1);
+  j.integer("stillWaitS",   t.stillWaitS);
+  j.boolean("doorSwitchOn", t.doorSwitchOn);
+  j.boolean("doorShut",     t.doorShut);
+  j.integer("fault",        s.faultCode);
+  j.key("warnings");
+  j.raw("[");
+  bool first = true;
+  for (uint8_t i = 0; i < WARN_COUNT; i++) {
+    if (!(s.warnings & (1 << i))) continue;
+    if (!first) j.comma();
+    first = false;
+    j.quoted(WARN_NAME[i]);
+  }
+  j.raw("]");
+
+  // Phone messages
+  j.boolean("phoneOn",      t.phoneOn);
+  j.integer("phoneSent",    static_cast<long>(t.phoneSent));
+  j.integer("phoneFailed",  static_cast<long>(t.phoneFailed));
+  j.integer("phoneDropped", static_cast<long>(t.phoneDropped));
+  j.integer("phoneWaiting", static_cast<long>(t.phoneWaiting));
+  j.integer("phoneLast",    static_cast<long>(t.phoneLast));
+  j.close();
+  replyJson(200, json_);
+}
+
+// The editable settings, with what the page needs to draw a checked input.
+// The values are read straight from `live`: only loop() writes them, and a
+// float or a byte is read in one step, so it can't be caught half-written.
+void WebDashboard::handleSettings() {
+  JsonOut j(json_, sizeof(json_));
+  j.raw("[");
+  for (uint8_t i = 0; i < Settings::count(); i++) {
+    const SettingInfo& s = Settings::info(i);
+    if (i) j.comma();
+    j.open();
+    j.text("key",     s.key);
+    j.text("group",   s.group);
+    j.text("label",   s.label);
+    j.text("unit",    s.unit);
+    j.number("min",   s.min, s.decimals);
+    j.number("max",   s.max, s.decimals);
+    j.number("step",  s.step, 1);
+    j.integer("dp",   s.decimals);
+    j.number("value", Settings::value(i), s.decimals);
+    j.number("def",   Settings::defaultValue(i), s.decimals);
+    j.close();
+  }
+  j.raw("]");
+  replyJson(200, json_);
+}
+
+// Read the "value" field as a number. false = missing or not a number.
+static bool argNumber(WebServer& server, float& out) {
+  if (!server.hasArg("value")) return false;
+  const String text = server.arg("value");
+  char* end = nullptr;
+  out = strtof(text.c_str(), &end);           // end = where the number stopped
+  return end != text.c_str() && !isnan(out);  // nothing read = not a number
+}
+
+void WebDashboard::handleControl() {
+  DashState s;
+  if (!snapshot(s)) { replyError(503, "busy - try again"); return; }
+  if (strcmp(s.mode, "TEST") == 0) { replyError(409, "a test is running - it drives the heater and fan"); return; }
+
+  const String cmd = server_.arg("cmd");
+  WebCmd c{};
+  float v = 0;
+  if      (cmd == "auto")   c.type = WebCmd::Type::Auto;
+  else if (cmd == "manual") c.type = WebCmd::Type::Manual;
+  else if (cmd == "heater" || cmd == "fan") {
+    if (!argNumber(server_, v) || v < 0 || v > 100) { replyError(400, "value must be 0 to 100"); return; }
+    c.type = cmd == "heater" ? WebCmd::Type::Heater : WebCmd::Type::Fan;
+  } else if (cmd == "door") {
+    if (!argNumber(server_, v)) { replyError(400, "value must be 1 (on) or 0 (off)"); return; }
+    c.type = WebCmd::Type::Door;
+  } else {
+    replyError(400, "unknown command");
+    return;
+  }
+  c.value = v;
+  if (!queueCommand(c)) { replyError(503, "busy - try again"); return; }
+  replyJson(200, "{\"ok\":true}");
+}
+
+void WebDashboard::handleSet() {
+  const int8_t i = Settings::find(server_.arg("key").c_str());
+  if (i < 0) { replyError(400, "no such setting"); return; }
+  float v = 0;
+  if (!argNumber(server_, v)) { replyError(400, "not a number"); return; }
+  if (const char* why = Settings::check(i, v)) { replyError(400, why); return; }   // checked here for an instant answer
+
+  WebCmd c{};
+  c.type  = WebCmd::Type::Set;
+  c.index = static_cast<uint8_t>(i);
+  c.value = v;
+  if (!queueCommand(c)) { replyError(503, "busy - try again"); return; }
+  replyJson(200, "{\"ok\":true}");
+}
+
+void WebDashboard::handleReset() {
+  WebCmd c{};
+  c.type = WebCmd::Type::ResetSettings;
+  if (!queueCommand(c)) { replyError(503, "busy - try again"); return; }
+  replyJson(200, "{\"ok\":true}");
 }

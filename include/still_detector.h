@@ -39,6 +39,8 @@ public:
   }
 
   // How far apart the recent blocks are (NAN until there are enough of them).
+  uint8_t blocks() const { return count_; }   // how many 20 s blocks are in (still needs SCALE_STILL_BLOCKS)
+
   float spread() const {
     if (count_ < SCALE_STILL_BLOCKS) return NAN;
     float lo = means_[0], hi = means_[0];

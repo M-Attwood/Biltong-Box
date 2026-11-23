@@ -43,7 +43,7 @@ void HeatBudget::tick(uint8_t appliedPct) {
 void HeatBudget::restore(float usedS, bool held) {
   // !(x >= 0) is also true for NAN ("not a number"), so junk can't get in.
   if (!(usedS >= 0.0f)) usedS = 0.0f;
-  if (usedS > maxS_)    usedS = maxS_;
+  if (usedS > maxS_ * 2) usedS = maxS_ * 2;   // a little slack: the limit may have been shortened
   usedS_ = usedS;
   held_  = held && usedS_ > 0.0f;
 }

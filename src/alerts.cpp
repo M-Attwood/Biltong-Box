@@ -12,7 +12,7 @@ namespace {
 void lossText(char* buf, size_t size, const AlertInputs& in) {
   if (isnan(in.lossPct)) snprintf(buf, size, "weight unknown");
   else                   snprintf(buf, size, "%.1f %% lost (target %u %%)", in.lossPct,
-                                  PROFILE_LOSS[profileIndex(in.profile)]);
+                                  profileLoss(in.profile));
 }
 
 // "24.1 °C, 52 %RH" (or "no reading").
@@ -71,7 +71,7 @@ void PhoneAlerts::onPhaseChange(const AlertInputs& in, Ntfy& ntfy) {
     doorAlertSent_ = false;
     if (isnan(in.startG)) snprintf(body, sizeof(body), "%s profile, no start weight (finishes on time). Box: %s.", profile, air);
     else                  snprintf(body, sizeof(body), "%s profile, %.0f g of meat, aiming for %u %% lost. Box: %s.",
-                                   profile, in.startG, PROFILE_LOSS[profileIndex(in.profile)], air);
+                                   profile, in.startG, profileLoss(in.profile), air);
     ntfy.send("Biltong started", body, Priority::Low, "cut_of_meat");
     return;
   }
@@ -181,7 +181,7 @@ void PhoneAlerts::checkMilestones(const AlertInputs& in, Ntfy& ntfy) {
 
 uint8_t PhoneAlerts::quarterOfTheWay(const AlertInputs& in) {
   if (isnan(in.lossPct) || in.lossPct <= 0.0f) return 0;
-  const float target = PROFILE_LOSS[profileIndex(in.profile)];
+  const float target = profileLoss(in.profile);
   const int q = static_cast<int>(in.lossPct / target * 4.0f);   // 0.53 of the way -> 2
   return static_cast<uint8_t>(constrain(q, 0, 3));              // 4 = done: that has its own message
 }

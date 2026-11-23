@@ -3,6 +3,7 @@
 #include "progress.h"
 #include <algorithm>   // std::nth_element, for medians
 #include "recipe.h"
+#include "settings.h"
 #include "warnings.h"
 
 using Phase = Batch::Phase;
@@ -19,9 +20,9 @@ constexpr uint8_t  SLOW_INDEX      = 9;   // WARN_SLOW_DRYING = bit 9
 // This phase's weight-loss goal, in % of the start weight.
 // NAN = this phase isn't ended by weight (Drying 1 is ended by time).
 float phaseGoalPct(Phase phase, Profile profile) {
-  const float target = PROFILE_LOSS[profileIndex(profile)];   // e.g. 52 % for MEDIUM
+  const float target = profileLoss(profile);   // e.g. 52 % for MEDIUM
   switch (phase) {
-    case Phase::Drying2:   return target * DRYING2_GOAL_PCT / 100.0f;   // 80 % of it: 41.6 %
+    case Phase::Drying2:   return target * live.drying2GoalPct / 100.0f;   // 80 % of it: 41.6 %
     case Phase::Finishing: return target;
     default:               return NAN;
   }
@@ -127,7 +128,7 @@ void Progress::checkEndZero(const Batch& batch, const Scale& scale) {
   if (!endStill_.still()) return;                            // swinging, or still being unloaded
 
   // Emptied? Below a quarter of what the finished meat weighs (the goal's weight).
-  const float goalPct = PROFILE_LOSS[profileIndex(batch.profile())];
+  const float goalPct = profileLoss(batch.profile());
   const float meatG   = start * (1.0f - goalPct / 100.0f);
   const float emptyG  = endStill_.value() + batch.weighTotals().fallCorrG;   // plus the clamp's grams
   if (emptyG > END_EMPTY_FRAC * meatG) return;               // meat still on
@@ -326,7 +327,7 @@ void Progress::checkPhaseEnd(Batch& batch) {
   const uint32_t phaseMs = batch.phaseMs();
 
   if (phase == Phase::Drying1) {   // surface drying: always by time
-    if (phaseMs >= DRYING1_HOURS * HOUR_MS) moveOn(batch, "surface-drying time is up");
+    if (phaseMs >= static_cast<uint32_t>(live.drying1Hours * HOUR_MS)) moveOn(batch, "surface-drying time is up");
     return;
   }
   if (phase != Phase::Drying2 && phase != Phase::Finishing) return;

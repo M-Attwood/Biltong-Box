@@ -36,6 +36,13 @@ public:
 
   void printStatus() const;   // the 'n' key: sent / failed / dropped, and the last result
 
+  // For the Under the hood page.
+  uint32_t sent() const     { return sent_; }
+  uint32_t failed() const   { return failed_; }
+  uint32_t dropped() const  { return dropped_; }
+  uint32_t waiting() const  { return queue_ ? uxQueueMessagesWaiting(queue_) : 0; }
+  int32_t  lastCode() const { return lastCode_; }
+
   // One queued message. Fixed-size text: a queue copies whole structs, so
   // nothing inside may point at memory that could change before it's sent.
   struct Message {

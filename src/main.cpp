@@ -97,6 +97,7 @@
 #include "ntfy.h"
 #include "alerts.h"
 #include "web_dashboard.h"
+#include "settings.h"
 
 using Mode  = StatusLeds::Mode;
 using Phase = Batch::Phase;
@@ -115,7 +116,7 @@ DebouncedInput doorSwitch(PIN_DOOR_SWITCH, DOOR_SWITCH_ACTIVE_LOW, false, REED_D
 // Is the door switch IN USE? 3 quick presses of the button turn it on/off, and
 // the choice is saved in flash. Off = the reed is still read and shown, but the
 // door always counts as shut (no pause, no "door open" interlock).
-Preferences settings;                  // small saved settings: namespace "biltongset"
+Preferences doorPrefs;                 // the door switch setting: namespace "biltongset"
 bool        doorSwitchOn = DOOR_SWITCH_FITTED;
 uint32_t    doorFlashMs  = 0;          // when the LEDs started showing a toggle
 bool        doorFlashing = false;
@@ -220,6 +221,31 @@ bool scaleUsable() { return scale.status() == Scale::Status::Ok && scale.calibra
 bool zeroing()     { return startFlow == StartFlow::Zeroing  || startFlow == StartFlow::ZeroStuck; }
 bool weighing()    { return startFlow == StartFlow::Weighing || startFlow == StartFlow::WeighStuck; }
 
+// The start's step, and what it's waiting for - for the Under the hood page.
+const char* startStepName() {
+  switch (startFlow) {
+    case StartFlow::Off:        return "-";
+    case StartFlow::Empty:      return "EMPTY";
+    case StartFlow::Zeroing:    return "ZEROING";
+    case StartFlow::Hang:       return "HANG";
+    case StartFlow::Weighing:   return "WEIGHING";
+    case StartFlow::ZeroStuck:  return "ZERO STUCK";
+    case StartFlow::WeighStuck: return "WEIGH STUCK";
+  }
+  return "?";
+}
+const char* startStepPrompt() {
+  switch (startFlow) {
+    case StartFlow::Empty:      return "take everything off the rack, then a short press";
+    case StartFlow::Zeroing:    return "zeroing: the reading must stay still for a minute";
+    case StartFlow::Hang:       return "hang the meat, then a short press";
+    case StartFlow::Weighing:   return "weighing: the reading must stay still for a minute";
+    case StartFlow::ZeroStuck:
+    case StartFlow::WeighStuck: return "not steady: short press = use it anyway, long press = start on time";
+    default:                    return "";
+  }
+}
+
 // Start waiting for a still reading (ZEROING or WEIGHING), with a fresh detector.
 void beginStillWait(StartFlow next) {
   still.reset();
@@ -252,7 +278,7 @@ void finishWeighing(float g, float uncG) {
   const float tempC = climate.temperatureC();   // for the scale's temperature correction (progress.h)
   batch.setStartWeight(g, tempC);               // saved straight away (BatchStore sees it change)
   batch.weighTotals().startUncG = uncG;         // integrity starts from this
-  const float goal = PROFILE_LOSS[profileIndex(batch.profile())];
+  const float goal = profileLoss(batch.profile());
   Serial.printf("START: start weight %.0f g (+-%.1f) at %.1f C. Goal %.0f %% lost = done at about %.0f g\n",
                 g, uncG, tempC, goal, g * (1.0f - goal / 100.0f));
 }
@@ -400,16 +426,21 @@ uint8_t tapBurstOver() {
   return n;
 }
 
-void toggleDoorSwitch() {
-  doorSwitchOn = !doorSwitchOn;
-  settings.putBool("doorOn", doorSwitchOn);          // remembered through restarts and power cuts
-  if (batch.phase() == Phase::Ready) batch.selectProfile(taps.profileBefore);   // the taps weren't for the profile
+// Door switch on or off: from 3 quick presses, or the Under the hood page.
+void setDoorSwitch(bool on) {
+  doorSwitchOn = on;
+  doorPrefs.putBool("doorOn", doorSwitchOn);          // remembered through restarts and power cuts
   doorFlashMs  = millis();                           // renderLeds() shows it for a moment
   doorFlashing = true;
   Serial.printf("Door switch: %s - door %s (3 quick presses to turn it %s)\n",
                 doorSwitchOn ? "ON - opening the door pauses the batch and blocks the heater"
                              : "OFF - the door is ignored (counts as shut)",
                 doorSwitch.active() ? "SHUT" : "OPEN", doorSwitchOn ? "off" : "on");
+}
+
+void toggleDoorSwitch() {
+  if (batch.phase() == Phase::Ready) batch.selectProfile(taps.profileBefore);   // the taps weren't for the profile
+  setDoorSwitch(!doorSwitchOn);
 }
 
 void handleButton() {
@@ -686,7 +717,7 @@ void handleClimateSensor() {
 
     // Progress: weight lost against the goal, or "time" when it's running on time.
     if (Batch::isDrying(batch.displayPhase()) || batch.phase() == Phase::Done) {
-      const uint8_t goal = PROFILE_LOSS[profileIndex(batch.profile())];
+      const uint8_t goal = profileLoss(batch.profile());
       if (!isnan(progress.lossPct())) Serial.printf("   |   Lost %.1f %% of %u %%", progress.lossPct(), goal);
       if (!isnan(progress.integrityPts()))
         Serial.printf(" (+-%.1f pt %c)", progress.integrityPts(), progress.grade());   // how far to trust it
@@ -889,7 +920,109 @@ void handleDashboard() {
   s.door           = doorText();
   s.warnings       = allWarnings();
   s.uptimeS        = millis() / 1000;
-  dashboard.publish(s);
+
+  // The inner workings, for the Under the hood page.
+  TechState t;
+  t.sensor          = climate.status() == ClimateSensor::Status::Ok      ? "OK"
+                    : climate.status() == ClimateSensor::Status::Missing ? "MISSING" : "STARTING";
+  const PiController& pi = control.pi();
+  t.avgTempC        = control.avgTempC();
+  t.piError         = pi.error();
+  t.piP             = pi.pTerm();
+  t.piI             = pi.iTerm();
+  t.piOut           = pi.output();
+  t.piCeiling       = pi.outMax();
+  t.piKp            = pi.kp();
+  t.piTiS           = pi.tiSeconds();
+  t.heaterAsked     = heater.percent();
+  t.heaterEffective = heater.effectivePercent();
+  t.heaterPinOn     = heater.isOn();
+  t.topUsedS        = heater.topBudget().usedS();
+  t.topMaxS         = heater.topBudget().maxS();
+  t.topHeld         = heater.topBudget().held();
+  t.highUsedS       = heater.highBudget().usedS();
+  t.highMaxS        = heater.highBudget().maxS();
+  t.highHeld        = heater.highBudget().held();
+  t.fanRawRpm       = fan.rawRpm();
+  t.fanStalled      = fan.stalled();
+  t.avgRh           = control.avgRh();
+  t.rhTrend         = control.rhTrend();
+  t.fanUpStep       = control.fanUpStep();
+  t.fanDownStep     = control.fanDownStep();
+  t.dryCapOn        = control.dryCapOn();
+  t.dryCapPct       = control.dryCapPct();
+  t.fanDecision     = control.fanDecision();
+  if (const PhaseTargets* aim = control.targets()) {
+    t.fanMin = aim->fanMinPct;
+    t.fanMax = aim->fanMaxPct;
+  }
+  t.scaleStatus     = scale.status() == Scale::Status::Ok      ? "OK"
+                    : scale.status() == Scale::Status::Missing ? "MISSING" : "STARTING";
+  t.scaleCalibrated = scale.calibrated();
+  t.scaleRaw        = scale.averageReady() ? scale.rawAverage() : 0;
+  t.scaleZero       = scale.zero();
+  t.gramsPerCount   = scale.gramsPerCount();
+  t.startTempC      = batch.startTempC();
+  t.phaseHours      = batch.phaseMs() / 3600000.0f;
+  t.startStep       = startStepName();
+  t.startPrompt     = startStepPrompt();
+  t.stillBlocks     = still.blocks();
+  t.stillSpread     = still.spread();
+  t.stillWaitS      = (zeroing() || weighing()) ? (millis() - stillWaitStartMs) / 1000 : 0;
+  t.doorSwitchOn    = doorSwitchOn;
+  t.doorShut        = doorSwitch.active();
+  t.phoneOn         = ntfy.enabled();
+  t.phoneSent       = ntfy.sent();
+  t.phoneFailed     = ntfy.failed();
+  t.phoneDropped    = ntfy.dropped();
+  t.phoneWaiting    = ntfy.waiting();
+  t.phoneLast       = ntfy.lastCode();
+  dashboard.publish(s, t);
+}
+
+// Changes asked for on the Under the hood page. The web task only queues
+// them (web_dashboard.h); they're carried out here, in loop(), with the same
+// functions the keys and the button use - so every rule still applies.
+void applySettings() {
+  heater.setLimits(live.heaterTopMin * 60.0f, live.heaterHighMin * 60.0f);
+}
+
+void handleWebCommands() {
+  WebCmd c;
+  while (dashboard.takeCommand(c)) {
+    using T = WebCmd::Type;
+    const bool drivesOutputs = c.type == T::Auto || c.type == T::Manual || c.type == T::Heater || c.type == T::Fan;
+    if (drivesOutputs && controlMode == ControlMode::Test) {
+      Serial.println("Dashboard: refused - a test is running (it drives the heater and fan)");
+      continue;
+    }
+    const uint8_t pct = static_cast<uint8_t>(constrain(lroundf(c.value), 0L, 100L));
+    switch (c.type) {
+      case T::Auto:   enterAuto("Under the hood page"); break;
+      case T::Manual: enterManual(); break;
+      case T::Heater:
+        enterManual();
+        heater.setPercent(pct);
+        Serial.printf("Dashboard: heater set to %u %%\n", pct);
+        break;
+      case T::Fan:
+        enterManual();
+        fan.setPercent(pct);
+        Serial.printf("Dashboard: fan set to %u %%\n", pct);
+        break;
+      case T::Door:
+        if ((c.value > 0.5f) != doorSwitchOn) setDoorSwitch(c.value > 0.5f);
+        break;
+      case T::Set:
+        if (const char* why = Settings::set(c.index, c.value)) Serial.printf("Dashboard: setting refused - %s\n", why);
+        applySettings();
+        break;
+      case T::ResetSettings:
+        Settings::resetAll();
+        applySettings();
+        break;
+    }
+  }
 }
 
 void handleDisplay() {
@@ -948,14 +1081,19 @@ void setup() {
 
   Serial.begin(115200);
   delay(1500);
-  Serial.println("\n=== Step 7: automatic control ===");
+  Serial.printf("\n=== Droog v%s ===\n", FW_VERSION);
+
+  // The tunable numbers (Under the hood page), saved in flash. Before anything
+  // reads them: the heater's time limits, the recipe, the PI gains.
+  Settings::begin();
+  applySettings();
   Serial.printf("Last restart: %s\n", Watchdog::lastResetReason());
   Serial.println("Mode: AUTO. Any fan/heater key = MANUAL, a = back to AUTO, p = control debug, s = bench speed-up");
   Serial.println("Keys: +/- = heater, x = heater off, 0-9/f = fan, t = tach debug, l/d = logs, h = watchdog test");
   Serial.printf("Heater: up to %u %%, but above %u %% for %u min at most and above %u %% for %u min at most"
                 " (allowed right now: up to %u %%)\n",
-                HEATER_MAX_PCT, HEATER_HIGH_PCT, static_cast<unsigned>(HEATER_TOP_MAX_S / 60),
-                HEATER_SUSTAINED_PCT, static_cast<unsigned>(HEATER_HIGH_MAX_S / 60), heater.limitPct());
+                HEATER_MAX_PCT, HEATER_HIGH_PCT, static_cast<unsigned>(lroundf(live.heaterTopMin)),
+                HEATER_SUSTAINED_PCT, static_cast<unsigned>(lroundf(live.heaterHighMin)), heater.limitPct());
   Serial.println("Scale keys: z = zero (EMPTY rack), c = calibrate (known mass on), w = raw view");
   Serial.println("Tests: u = heat step-up, q = quick, i = tune, v = check, g = send the last test log (or 5 quick presses in READY)");
   Serial.println("Reset: R twice = forget the saved batch and test, back to READY");
@@ -972,8 +1110,8 @@ void setup() {
 
   // Door switch: in use unless 3 quick presses turned it off (saved in flash).
   // getBool's second value is the default, for the very first boot.
-  settings.begin("biltongset", /*readOnly=*/false);
-  doorSwitchOn = settings.getBool("doorOn", DOOR_SWITCH_FITTED);
+  doorPrefs.begin("biltongset", /*readOnly=*/false);
+  doorSwitchOn = doorPrefs.getBool("doorOn", DOOR_SWITCH_FITTED);
   doorSwitch.begin();
   Serial.printf("Door switch: %s - door %s (3 quick presses = switch on/off)\n",
                 doorSwitchOn ? "ON" : "OFF (ignored)", doorSwitch.active() ? "SHUT" : "OPEN");
@@ -1012,6 +1150,7 @@ void loop() {
   Watchdog::feed();   // "still alive" - must happen at least every 5 s
 
   // 1. Inputs
+  handleWebCommands();   // changes asked for on the Under the hood page
   handleButton();
   handleSerialKeys();
   handleDoor();

@@ -2,6 +2,7 @@
 
 #include "climate_control.h"
 #include "faults.h"
+#include "settings.h"
 
 using Phase = Batch::Phase;
 
@@ -12,6 +13,9 @@ void ClimateControl::update(const Batch& batch, const ClimateSensor& climate, bo
   // The heater's time limits move the PI's ceiling. Without this, the PI would
   // ask for 100 % while only getting 80 %, and its integral would wind up.
   heaterPi_.setOutMax(heaterLimitPct);
+
+  // The gains can be changed on the Under the hood page (bumpless, see setTuning).
+  heaterPi_.setTuning(live.heaterKp, live.heaterTiMin * 60.0f);
 
   // Drying: the recipe steers both outputs.
   if (Batch::isDrying(phase)) {
@@ -49,6 +53,7 @@ void ClimateControl::runDrying(Phase phase, const ClimateSensor& climate, bool h
     if (lastDrying_ == Phase::Ready) heaterPi_.startFrom(0.0f);
     lastDrying_ = phase;
     dryFanPct_  = t->fanStartPct;              // -> = "the member of the struct this pointer points to"
+    resetFanController();                      // a new phase, a new band: start the fan's memory afresh
     Serial.printf("Control: %s - aim %.1f C, %.0f-%.0f %%RH, fan %u-%u %%\n",
                   Batch::phaseName(phase), t->tempC, t->rhLow, t->rhHigh, t->fanMinPct, t->fanMaxPct);
   }
@@ -93,41 +98,87 @@ void ClimateControl::runHeaterPi(const PhaseTargets& t, bool heaterAllowed) {
   heaterPct_ = static_cast<uint8_t>(lroundf(heaterPi_.output()));
 }
 
-// Every FAN_STEP_SAMPLES samples (2 min): compare the average RH with the band
-// and nudge the fan one step. Then check the warnings on the same averages.
+// The fan's humidity controller (v1.1.0). Every live.fanPeriodS (2 min), one
+// decision on the average humidity AND its trend - how far it moved since the
+// decision before:
+//
+//   above the band  up. Still climbing after a step up? That step wasn't
+//                   enough, so the next one doubles (2 -> 4 -> 8 -> 16 %).
+//                   It drops back to the smallest step once it stops rising.
+//   inside the band hold.
+//   below the band  down - doubling too while it keeps falling - and a DRY CAP:
+//                   the fan can't go above where it ended up until the
+//                   humidity is back over the middle of the band. Dry air
+//                   moving fast seals the surface (case-hardening); the cap,
+//                   not a fixed ceiling, is what stops that.
 void ClimateControl::runFanBand(const PhaseTargets& t) {
-  if (rhAvg_.count() >= FAN_STEP_SAMPLES) {
+  const uint16_t samples = static_cast<uint16_t>(max(10L, lroundf(live.fanPeriodS * 1000.0f / CONTROL_SAMPLE_MS)));
+  if (rhAvg_.count() >= samples) {
     const float rh = rhAvg_.mean();
     rhAvg_.clear();
     lastAvgRh_ = rh;
+    trendRh_   = isnan(prevRh_) ? 0.0f : rh - prevRh_;   // + = climbing since last time
+    prevRh_    = rh;
+
+    const int   smallest = lroundf(live.fanStepPct);
+    const int   biggest  = lroundf(live.fanStepMaxPct);
+    const float middle   = (t.rhLow + t.rhHigh) / 2.0f;
+    const bool  rising   = trendRh_ >  FAN_TREND_RH;
+    const bool  falling  = trendRh_ < -FAN_TREND_RH;
 
     // Temperature first: more air = more heat carried away. If the heater is
     // already flat out and the air is still too cold, don't speed the fan up
     // for humidity. (Slowing it down is still allowed.)
     const bool tooColdToSpeedUp = heaterPi_.atMax() && lastAvgC_ < t.tempC - FAN_TEMP_PRIORITY_C;
 
-    // int, not uint8_t: "20 - 2" style sums must be allowed to go below the
+    // Comfortably back in the band: the dry cap lifts.
+    if (dryCapOn_ && rh >= middle) dryCapOn_ = false;
+
+    // int, not uint8_t: "20 - 4" style sums must be allowed to go below the
     // range for a moment, before constrain() pulls them back in.
-    int next = dryFanPct_;
-    const char* why = "in the band: hold";
+    int    next = dryFanPct_;
+    int8_t move = 0;
     if (rh > t.rhHigh) {
-      if (tooColdToSpeedUp) why = "too damp, but held: heater maxed and air too cold";
-      else                { next += FAN_STEP_PCT; why = "too damp: up"; }
+      upStep_   = (lastMove_ > 0 && rising) ? min(upStep_ * 2, biggest) : smallest;
+      downStep_ = smallest;
+      if (tooColdToSpeedUp) {
+        fanWhy_ = "too damp, but held: heater maxed and air too cold";
+      } else {
+        next += upStep_;
+        move  = +1;
+        fanWhy_ = upStep_ > smallest ? "too damp and still climbing: up faster" : "too damp: up";
+      }
     } else if (rh < t.rhLow) {
-      next -= FAN_STEP_PCT;
-      why = "too dry: down";
+      downStep_ = (lastMove_ < 0 && falling) ? min(downStep_ * 2, biggest) : smallest;
+      upStep_   = smallest;
+      next -= downStep_;
+      move  = -1;
+      fanWhy_ = downStep_ > smallest ? "too dry and still falling: down faster, capped" : "too dry: down, capped";
+    } else {
+      upStep_ = downStep_ = smallest;
+      fanWhy_ = dryCapOn_ ? "in the band: hold (dry cap on)" : "in the band: hold";
     }
-    dryFanPct_ = constrain(next, t.fanMinPct, t.fanMaxPct);
+
+    const int ceiling = dryCapOn_ ? dryCapPct_ : t.fanMaxPct;
+    dryFanPct_ = constrain(next, t.fanMinPct, max(ceiling, static_cast<int>(t.fanMinPct)));
+    if (move < 0) {                   // too dry: the fan stays at or below here for now
+      dryCapOn_  = true;
+      dryCapPct_ = dryFanPct_;
+    }
+    lastMove_ = move;
 
     if (debug_) {
-      Serial.printf("Fan: avg %.1f %%RH (band %.0f-%.0f) -> %s -> %u %%\n",
-                    rh, t.rhLow, t.rhHigh, why, dryFanPct_);
+      Serial.printf("Fan: avg %.1f %%RH (band %.0f-%.0f, trend %+.1f) -> %s -> %u %%%s\n",
+                    rh, t.rhLow, t.rhHigh, trendRh_, fanWhy_, dryFanPct_, dryCapOn_ ? " (dry cap)" : "");
     }
     checkWarnings(t);
   }
 
-  // Keep the fan inside the phase's range (e.g. after taking over from a manual 0 %).
-  dryFanPct_ = constrain(dryFanPct_, t.fanMinPct, t.fanMaxPct);
+  // Keep the fan inside the phase's range and under the dry cap (e.g. after
+  // taking over from a manual setting, or a setting changed on the web page).
+  const int ceiling = dryCapOn_ ? dryCapPct_ : t.fanMaxPct;
+  dryFanPct_ = constrain(static_cast<int>(dryFanPct_), static_cast<int>(t.fanMinPct),
+                         max(ceiling, static_cast<int>(t.fanMinPct)));
   fanPct_    = dryFanPct_;
 }
 
@@ -164,6 +215,17 @@ void ClimateControl::clearWarnings() {
   warnings_  = 0;
   lastAvgC_  = NAN;
   lastAvgRh_ = NAN;
+  resetFanController();
+}
+
+void ClimateControl::resetFanController() {
+  prevRh_    = NAN;
+  trendRh_   = NAN;
+  upStep_    = downStep_ = static_cast<uint8_t>(lroundf(live.fanStepPct));
+  lastMove_  = 0;
+  dryCapOn_  = false;
+  dryCapPct_ = 100;
+  fanWhy_    = "waiting for the first average";
 }
 
 void ClimateControl::takeOverFrom(uint8_t heaterPct, uint8_t fanPct) {

@@ -38,6 +38,9 @@ public:
   int32_t rawAverage() const;                // averaged reading, in counts
   float   grams() const;                     // averaged, zeroed, calibrated. NAN if not available
 
+  int32_t zero() const          { return zero_; }            // for the Under the hood page
+  float   gramsPerCount() const { return gramsPerCount_; }
+
   bool tare();                               // "this is zero" - the rack is EMPTY
   bool calibrate(float knownGrams);          // "this is knownGrams" - a known mass is on the rack
   bool shiftZero(float grams);               // "what reads `grams` now is zero from now on" (saved)

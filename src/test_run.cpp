@@ -1,6 +1,7 @@
 // test_run.cpp - see test_run.h for the programs.
 
 #include "test_run.h"
+#include "settings.h"
 
 // What a step does with the heater.
 enum class TestKind : uint8_t {
@@ -122,6 +123,7 @@ void TestRun::begin() {
   // Carry on where it was. The power-off time isn't counted (there's no clock
   // that runs while it's off), so the step simply gets that much longer.
   const uint32_t now = millis();
+  pi_.setTuning(live.heaterKp, live.heaterTiMin * 60.0f);   // the gains as set now (Under the hood page)
   state_        = State::Running;
   baseC_        = r.baseC;
   startMs_      = now - r.secondsTotal * 1000UL;
@@ -156,7 +158,7 @@ bool TestRun::start(Program p) {
   char settings[128];
   snprintf(settings, sizeof(settings),
            "# biltong test,program=%s,heater_cap=%u,kp=%.2f,ti_s=%.0f,lift_at_100=%.2f",
-           programName(), HEATER_SUSTAINED_PCT, HEATER_KP, HEATER_TI_S, BOX_LIFT_AT_100PCT_C);
+           programName(), HEATER_SUSTAINED_PCT, live.heaterKp, live.heaterTiMin * 60.0f, BOX_LIFT_AT_100PCT_C);
   if (!log_.open(settings)) {
     Serial.println("TEST: can't open a log file - not started");
     return false;
@@ -166,6 +168,7 @@ bool TestRun::start(Program p) {
   Serial.printf("TEST: full-heat steps run at %u %% - the most with no time limit - so the limits never cut in\n",
                 HEATER_SUSTAINED_PCT);
 
+  pi_.setTuning(live.heaterKp, live.heaterTiMin * 60.0f);   // the check test checks the LIVE gains
   state_        = State::Running;
   startMs_      = millis();
   lastSampleMs_ = startMs_;

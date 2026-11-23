@@ -193,7 +193,7 @@ void Display::drawMain(const DisplayData& d) {
   else                   snprintf(buf, sizeof(buf), "--%%");
   big(buf);
   if (Batch::isDrying(d.phase) && !d.byWeight) text("timed");   // this phase ends on time
-  else { snprintf(buf, sizeof(buf), "/%u %c", PROFILE_LOSS[profileIndex(d.profile)], d.grade); text(buf); }   // goal, then the integrity grade
+  else { snprintf(buf, sizeof(buf), "/%u %c", profileLoss(d.profile), d.grade); text(buf); }   // goal, then the integrity grade
   rule();
 
   // Batch time, the speed-up if on, then a badge for any trouble.
@@ -218,7 +218,7 @@ void Display::drawReady(const DisplayData& d) {
 
   big(profileShort(d.profile));   // the chosen profile...
   text("lose");
-  snprintf(buf, sizeof(buf), "%u%%", PROFILE_LOSS[profileIndex(d.profile)]);
+  snprintf(buf, sizeof(buf), "%u%%", profileLoss(d.profile));
   text(buf);                      // ...and its goal
   rule();
 
@@ -369,7 +369,7 @@ void Display::drawDone(const DisplayData& d) {
   if (!isnan(d.lossPct)) snprintf(buf, sizeof(buf), "%.0f%%", d.lossPct);
   else                   snprintf(buf, sizeof(buf), "--%%");
   big(buf);
-  snprintf(buf, sizeof(buf), "/%u %c", PROFILE_LOSS[profileIndex(d.profile)], d.grade);
+  snprintf(buf, sizeof(buf), "/%u %c", profileLoss(d.profile), d.grade);
   text(buf);
   rule();
 
@@ -432,7 +432,7 @@ void Display::drawWeight(const DisplayData& d) {
 
   // The weight it'll stop at: start x (1 - goal).
   text("done@");
-  const float goal = PROFILE_LOSS[profileIndex(d.profile)];
+  const float goal = profileLoss(d.profile);
   if (!isnan(d.startG)) snprintf(buf, sizeof(buf), "%.0fg", d.startG * (1.0f - goal / 100.0f));
   else                  snprintf(buf, sizeof(buf), "--");
   text(buf);

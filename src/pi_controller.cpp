@@ -18,8 +18,19 @@ void PiController::setOutMax(float outMax) {
   if (integral_ > outMax_) integral_ = outMax_;
 }
 
+void PiController::setTuning(float kp, float tiSeconds) {
+  if (kp == kp_ && tiSeconds == ti_) return;
+  // Keep P + I where it is: whatever P changes by, the integral takes back.
+  const float newP = kp * error_;
+  integral_ = constrain(integral_ + p_ - newP, outMin_, outMax_);
+  p_  = newP;
+  kp_ = kp;
+  ti_ = tiSeconds;
+}
+
 float PiController::update(float setpoint, float measured, float dtSeconds, bool integrate) {
   const float error = setpoint - measured;
+  error_ = error;
   p_ = kp_ * error;
 
   if (starting_) {

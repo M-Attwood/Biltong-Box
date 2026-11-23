@@ -33,14 +33,16 @@ public:
 
   void tick(uint8_t appliedPct);          // once a second: the heat the pads really got
   void restore(float usedS, bool held);   // after a reboot (see heater.cpp)
+  void setMaxSeconds(float s) { maxS_ = s; }   // the Under the hood page can retune it
 
   bool    held() const     { return held_; }
   uint8_t abovePct() const { return abovePct_; }
   float   usedS() const    { return usedS_; }
+  float   maxS() const     { return maxS_; }
 
 private:
   const uint8_t abovePct_;
-  const float   maxS_;
+  float         maxS_;      // not const: settable within a capped range (settings.cpp)
   float usedS_ = 0.0f;   // seconds in the bucket
   bool  held_  = false;  // full: hold the heat at abovePct until it's empty again
 };
@@ -58,6 +60,11 @@ public:
   uint8_t effectivePercent() const { return min(percent_, limitPct()); }         // asked for, after the time limits
   uint8_t appliedPercent() const   { return allowed_ ? effectivePercent() : 0; } // what's really happening
   bool    isOn() const             { return on_; }                               // the pin, right now
+
+  // The time limits' minutes come from the settings (capped at 20 / 60 min).
+  void setLimits(float topSeconds, float highSeconds) { top_.setMaxSeconds(topSeconds); high_.setMaxSeconds(highSeconds); }
+  const HeatBudget& topBudget() const  { return top_; }    // above 80 %
+  const HeatBudget& highBudget() const { return high_; }   // above 60 %
 
 private:
   void drive(bool on);

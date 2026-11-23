@@ -29,7 +29,7 @@ void Batch::selectNextProfile() {
   if (phase_ != Phase::Ready) return;
   profile_ = nextProfile(profile_);
   Serial.printf("Profile: %s (target %u%% weight loss)\n",
-                PROFILE_NAME[profileIndex(profile_)], PROFILE_LOSS[profileIndex(profile_)]);
+                PROFILE_NAME[profileIndex(profile_)], profileLoss(profile_));
 }
 
 void Batch::selectProfile(Profile p) {
