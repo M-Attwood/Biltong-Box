@@ -231,7 +231,7 @@ A bare box needs about 1.4–1.7× these numbers (P2: 87 W in a 16 °C room).
 - **Arctic P8 PWM PST:** about **33 m³/h** through the screens and slots. That's **2.2×** what's needed, at about 1 W. ✔
 - **Why 80 mm:** a bigger fan isn't needed. The job is a gentle exchange of air, not a gale.
 - **Air speed past the meat:** about 0.03–0.1 m/s, the same as the boxes on the market.
-- **If batches dry unevenly** (more than about 3 °C between the top and bottom in the step-11 test), add a small inside stir fan later (VERSION2.md).
+- **If batches dry unevenly** (more than about 3 °C between the top and bottom in the step-11 test), add a small inside stir fan later ([ROADMAP.md](../ROADMAP.md)).
 
 ---
 

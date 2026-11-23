@@ -1,6 +1,29 @@
-# Smart Biltong Box — Version 2 Ideas
+# Roadmap
 
-Parked on purpose. None of this is part of the version 1 build in [PLAN.md](PLAN.md). Come back to it once version 1 has done a few real batches.
+Versions are `BOX.SOFTWARE.FIX` (see [CHANGELOG.md](CHANGELOG.md)). What's next, roughly in order.
+
+## Now: box 1, version 1.1
+- **Flash 1.1.0 after batch 1, then run its tests** ([LATER.md](LATER.md) #32, #33):
+  - the adaptive fan controller in a real phase 1
+  - the Under the hood page on the box
+- **Drain hole and drip container** under the tub (#34). The phase 1 drips leave the box instead of evaporating inside it.
+- **The remaining safety tests:** the fan stall, the over-temperature trip, the door interlock once the reed switch is in the tub.
+- **The 3 h tune test and the check test,** then paste the recommended PI gains, or set them on the Under the hood page.
+
+## Next: software (1.x)
+| Idea | Why |
+|---|---|
+| Start, stop, profile and tare from the dashboard | Run a batch without touching the box. Needs the same two-step start as the button: a still zero, then a still start weight |
+| Batch history overlay | Compare past batches' curves on one chart, to tune towards "the same every time" |
+| Batch summary message | "Done: 4.1 days, 52 % lost, average 27.6 °C, 7.2 kWh". Energy from how long the heater ran |
+| Smarter "done" forecast | Fit the drying curve's real shape (it slows down), and learn from past batches |
+| Case-hardening watch | If the weight loss stalls early, lower the fan and let the humidity rise |
+| Over-the-air updates | Update the firmware over Wi-Fi without opening the electronics box |
+
+## Later: box 2 (2.0)
+Ideas for the next physical build, parked until box 1 has done a few batches.
+
+---
 
 ---
 
