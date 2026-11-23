@@ -293,8 +293,8 @@ CHANGELOG.md      what changed in each version
 ## Build it
 
 ```bash
-git clone https://github.com/M-Attwood/droog-biltong-box.git
-cd droog-biltong-box/firmware
+git clone https://github.com/M-Attwood/Biltong-Box.git
+cd Biltong-Box/firmware
 pio run -t upload        # build and flash (PlatformIO)
 pio device monitor       # the Serial console: the boot banner lists the keys
 ```
