@@ -8,7 +8,7 @@
   <img alt="PlatformIO" src="https://img.shields.io/badge/build-PlatformIO-C27F1F?style=flat-square&logo=platformio&logoColor=white">
   <img alt="FreeRTOS" src="https://img.shields.io/badge/RTOS-FreeRTOS-3A68A8?style=flat-square">
   <img alt="Version" src="https://img.shields.io/badge/version-1.1.0-4C7A38?style=flat-square">
-  <img alt="License" src="https://img.shields.io/badge/license-MIT-675E58?style=flat-square">
+  <a href="LICENSING.md"><img alt="License: GPL v3 or commercial" src="https://img.shields.io/badge/license-GPL%20v3%20%7C%20commercial-675E58?style=flat-square"></a>
 </p>
 
 <h3 align="center">A smart biltong dryer, designed and built from scratch: embedded firmware, closed-loop climate control, a built-in scale that decides when the meat is done, phone alerts and a live web dashboard.</h3>
@@ -281,6 +281,7 @@ PLAN.md           the original plan and drying recipe
 LATER.md          the engineering log: every open test and parked issue
 ROADMAP.md        what's next
 CHANGELOG.md      what changed in each version
+LICENSE           GNU GPL v3   ·   LICENSING.md: the dual licence (GPL v3 or commercial)
 ```
 
 **Deep dives:**
@@ -320,6 +321,12 @@ For Wi-Fi and phone alerts, create `firmware/include/secrets.h` yourself. It's i
 
 See [CHANGELOG.md](CHANGELOG.md) for the details.
 
+## Licence
+
+Droog is **dual-licensed** ([details](LICENSING.md)):
+- **Open source, under the [GNU GPL v3](LICENSE).** Free to use, change and share, but you must credit the author, and any changes or devices you share must come with their full source under the same licence.
+- **Commercial licence.** Want to use Droog in a closed-source or commercial product? Contact me through [@M-Attwood](https://github.com/M-Attwood) for a commercial licence.
+
 ---
 
 <p align="center">
@@ -329,5 +336,5 @@ See [CHANGELOG.md](CHANGELOG.md) for the details.
 
 <p align="center">
   Designed, built and programmed by <b>Michael Attwood</b> · <a href="https://github.com/M-Attwood">@M-Attwood</a><br>
-  <sub>MIT licensed · see <a href="LICENSE">LICENSE</a></sub>
+  <sub>Copyright © 2026 Michael Attwood · dual-licensed: <a href="LICENSE">GPL v3</a> or <a href="LICENSING.md">commercial</a></sub>
 </p>

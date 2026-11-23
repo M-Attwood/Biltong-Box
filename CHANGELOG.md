@@ -31,6 +31,7 @@ Changes from what batch 1 showed: phase 1 drips a lot, and with the fan capped a
 - One shared stylesheet (`/droog.css`), and the version in the dashboard's footer.
 - The whole project now lives in one repository: firmware, design, docs, marketing, test logs.
 - `secrets.example.h` removed. `secrets.h` is written by hand and never shared.
+- **Licence:** now dual-licensed, GPL v3 or a commercial licence (it was MIT). See [LICENSING.md](LICENSING.md).
 
 **Box 1 hardware change (no version bump):** a drain hole and a drip container under the tub (see [docs/hardware.md](docs/hardware.md)).
 
