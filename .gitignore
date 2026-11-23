@@ -1,7 +1,7 @@
 # Droog - what stays out of git
 
-# Your Wi-Fi name, password and phone topic. Create it yourself (the README
-# shows its three lines). Never commit it.
+# Your Wi-Fi name, password, phone topic, cloud login and PIN. Create it
+# yourself (the README shows its lines). Never commit it.
 firmware/include/secrets.h
 
 # PlatformIO's build output and editor files (firmware/.gitignore has more)
@@ -16,3 +16,6 @@ SBM Code/
 # Python
 __pycache__/
 *.pyc
+
+# Node (the remote test kit)
+node_modules/

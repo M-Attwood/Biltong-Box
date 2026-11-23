@@ -5,14 +5,15 @@
 // looks after it from loop(). The box dries exactly the same with or without
 // Wi-Fi - nothing in the drying or the safety depends on it.
 //
-//   OFF         no include/secrets.h (or an empty Wi-Fi name): Wi-Fi never starts
+//   OFF         no Wi-Fi name (never flashed with include/secrets.h): Wi-Fi never starts
 //   CONNECTING  trying to join; gives up after WIFI_CONNECT_TIMEOUT_MS
 //   WAITING     a pause before the next try: 5 s, then 10, 20 ... up to 5 min
 //   CONNECTED   has an IP address; biltong.local and the clock are running
 //
 // The Wi-Fi name and password live in include/secrets.h, which YOU create (the
-// README shows its 3 lines). .gitignore keeps it out of git, so the
-// password never ends up in the project's history.
+// README shows its lines). .gitignore keeps it out of git, so the password
+// never ends up in the project's history. A USB build copies it into the
+// box's flash (secret_store.h), and the Wi-Fi reads it from there.
 
 #pragma once
 #include <Arduino.h>

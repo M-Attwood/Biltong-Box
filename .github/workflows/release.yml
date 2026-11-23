@@ -1,0 +1,51 @@
+# Release firmware: push a tag like v1.2.1 and this builds the "release"
+# firmware (no secrets.h, so no passwords in it) and attaches firmware.bin to a
+# GitHub release. The box's Under the hood page can then install it.
+#
+#   git tag v1.2.1
+#   git push origin v1.2.1
+name: Release firmware
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write   # to create the release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag must match FW_VERSION in config.h
+        run: |
+          v=$(grep -oP 'FW_VERSION = "\K[^"]+' firmware/include/config.h)
+          if [ "v$v" != "$GITHUB_REF_NAME" ]; then
+            echo "config.h says $v, but the tag is $GITHUB_REF_NAME"; exit 1
+          fi
+
+      - name: The remote pages must match the box's pages
+        run: |
+          python3 firmware/tools/build_remote.py
+          git diff --exit-code docs/remote || { echo "Run firmware/tools/build_remote.py and commit docs/remote/"; exit 1; }
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('firmware/platformio.ini') }}
+
+      - name: Build the release firmware
+        run: |
+          pip install platformio
+          cd firmware && pio run -e release
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: firmware/.pio/build/release/firmware.bin
+          generate_release_notes: true

@@ -67,7 +67,7 @@ Ideas for the next physical build, parked until box 1 has done a few batches.
 | Empty-box check | Compares against the remembered empty weight at start; catches a missing tray or a rod left out |
 | Hold mode | After done, keeps air moving gently for X hours, then stops |
 | Maintenance reminders | Clean the tray, check the fly screen, every few batches |
-| Wireless (OTA) updates | Update the code over Wi-Fi without opening the electronics box |
+| ~~Wireless (OTA) updates~~ | Done in v1.2.0: from GitHub releases, from anywhere, with rollback |
 | Test mode | Run a whole batch with fake sensors and sped-up time. Part of this may be needed in version 1 (build step 7) to test the logic safely |
 
 ## Considered and skipped

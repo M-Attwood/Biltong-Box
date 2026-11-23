@@ -1,13 +1,18 @@
 // web_hood.h - the "Under the hood" page at http://biltong.local/hood (v1.1.0).
 //
-// Three parts, all in the Droog look (web_css.h):
+// Four parts, all in the Droog look (web_css.h):
 //   Controls  AUTO / MANUAL, heater and fan sliders, the door switch
 //             -> POST /api/control. loop() carries them out; the interlocks,
 //             the heater's time limits and the 1 h MANUAL time-out still apply.
 //   Live      every technical detail the box is working with, every 2 s
 //             -> GET /api/tech
+//   Firmware  asks GitHub for the newest release, and the box to install it
+//             -> api.github.com (from the browser), POST /api/ota (v1.2.0)
 //   Settings  the tunable numbers, each checked against its range on the box
 //             -> GET /api/settings, POST /api/set, POST /api/settings/reset
+//
+// The remote copy (docs/remote/hood.html, made by tools/build_remote.py) is
+// this same page; its remote.js carries these requests over the cloud, with the PIN.
 //
 // Like the dashboard, all the drawing happens in the browser.
 
@@ -63,6 +68,23 @@ constexpr const char HOOD_PAGE[] = R"HTML(<!doctype html>
     <p class="eyebrow">Live</p>
     <h2 style="margin-top:10px">What it's <em>thinking</em></h2>
     <div class="grid2" id="live"><p class="lede">Waiting for the box&hellip;</p></div>
+  </section>
+
+  <section>
+    <p class="eyebrow">Firmware</p>
+    <h2 style="margin-top:10px">Keep it <em>current</em></h2>
+    <div class="grid2">
+      <div class="card"><h3>Update</h3>
+        <table class="kv" id="fwTable"></table>
+        <div class="meter" id="fwMeter" style="display:none"><span id="fwBar"></span></div>
+        <div class="btns"><button class="btn" id="fwCheck">Check GitHub</button><button class="btn" id="fwInstall" disabled>Install</button></div>
+        <p class="msg" id="fwMsg"></p></div>
+      <div class="card"><h3>How it stays safe</h3>
+        <p class="msg">The box downloads only this project's own GitHub releases, over HTTPS, into its spare firmware slot,
+          and checks the whole file before switching to it. The heater is held off while it downloads; after the restart
+          the batch carries on where it was. The new version runs <b>on trial</b>: if it crashes, freezes or can't get
+          online within 10 minutes, the box goes back to the old one by itself.</p></div>
+    </div>
   </section>
 
   <section>
@@ -220,6 +242,13 @@ function render() {
       ['Running for', dur(t.uptimeS)],
       ['Last restart', t.restart],
     ]),
+    card('Remote', [
+      ['Cloud link', pill(t.cloud, t.cloud === 'connected' ? 'ok' : t.cloud === 'off' ? '' : 'warn') +
+                     (t.cloudError ? `<br><small>last problem: ${t.cloudError}</small>` : '')],
+      ['Messages', `${t.cloudSent} sent · ${t.cloudGot} received`],
+      ['Remote page open', t.cloudWatched ? 'yes' : 'no'],
+      ['Hood PIN', t.pinSet ? pill('set', 'ok') : pill('not set: remote hood locked', 'warn')],
+    ]),
     card('Wi-Fi, phone and storage', [
       ['IP address', t.ip],
       ['Signal', `${t.rssi} dBm · channel ${t.channel}`],
@@ -230,7 +259,67 @@ function render() {
     ]),
   ].join('');
   $('ver').textContent = 'Droog v' + t.version;
+  drawFirmware();
+  if (!checkedGitHub) { checkedGitHub = true; checkGitHub(); }   // once, when the page opens
 }
+
+// ===================== firmware: GitHub releases =====================
+// The BROWSER asks GitHub what the newest release is (GitHub allows that from
+// any page). The box is only asked to install it, by its name.
+let latest = null, checkedGitHub = false;
+
+// Is version a newer than b? Number by number: 1.2.10 is newer than 1.2.9.
+function newer(a, b) {
+  const x = a.split('.').map(Number), y = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+}
+
+async function checkGitHub() {
+  if (!tech) return;
+  say('fwMsg', 'Asking GitHub…');
+  try {
+    const r = await fetch(`https://api.github.com/repos/${tech.otaRepo}/releases/latest`, {cache: 'no-store'});
+    if (r.status === 404) { latest = null; say('fwMsg', 'No releases on GitHub yet.'); drawFirmware(); return; }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    const bin = (j.assets || []).find(a => a.name === 'firmware.bin');
+    latest = {tag: j.tag_name, date: j.published_at, url: j.html_url, hasBin: !!bin};
+    say('fwMsg', bin ? '' : `${j.tag_name} has no firmware.bin yet - the GitHub Action may still be building it.`);
+  } catch (e) { say('fwMsg', 'Could not reach GitHub: ' + e.message, false); }
+  drawFirmware();
+}
+
+function drawFirmware() {
+  const t = tech;
+  if (!t) return;
+  const rows = [['This box', 'v' + t.version + (t.updateTrial ? ' ' + pill('on trial', 'warn') : '')]];
+  if (latest) rows.push(['Newest on GitHub', `<a href="${latest.url}" target="_blank" rel="noopener">${latest.tag}</a>` +
+                         ` <small>${new Date(latest.date).toLocaleDateString()}</small>`]);
+  rows.push(['Status', (t.updateTag && t.update !== 'idle' ? t.updateTag + ': ' : '') + t.update +
+             (t.update === 'downloading' ? ` ${t.updatePct} %` : '') +
+             (t.updateError ? `<br><small>${t.updateError}${t.updateCode ? ' (' + t.updateCode + ')' : ''}</small>` : '')]);
+  $('fwTable').innerHTML = rows.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('');
+
+  const busy = t.update === 'downloading' || t.update.startsWith('installed');
+  const can = !!latest && latest.hasBin && newer(latest.tag.replace(/^v/, ''), t.version) && !busy && !t.updateTrial;
+  $('fwInstall').disabled = !can;
+  $('fwInstall').textContent = can ? 'Install ' + latest.tag : 'Install';
+  $('fwMeter').style.display = t.update === 'downloading' ? 'block' : 'none';
+  $('fwBar').style.width = t.updatePct + '%';
+}
+
+$('fwCheck').onclick = checkGitHub;
+$('fwInstall').onclick = async () => {
+  if (!latest || !confirm(`Install ${latest.tag}?\n\nThe heater pauses while it downloads (about a minute), then the box ` +
+                          `restarts and the batch carries on. If the new version doesn't run properly, the box goes back ` +
+                          `to v${tech.version} by itself.`)) return;
+  try {
+    await post('/api/ota', {tag: latest.tag});
+    say('fwMsg', `Installing ${latest.tag}…`, true);
+    setTimeout(poll, 500);
+  } catch (e) { say('fwMsg', 'Not started: ' + e.message, false); }
+};
 
 // ===================== settings =====================
 async function loadSettings() {

@@ -10,6 +10,7 @@
 #include "warnings.h"
 #include "recipe.h"
 #include "settings.h"
+#include "ota.h"
 #include <WiFi.h>
 #include <LittleFS.h>
 #include <cstdarg>   // va_list: functions that take "any number of arguments", like printf
@@ -50,6 +51,7 @@ public:
     add("\"");
   }
   void raw(const char* s) { add("%s", s); }
+  size_t length() const   { return len_; }
   void comma()           { add(","); }
 
 private:
@@ -70,21 +72,24 @@ private:
   bool   first_ = true;   // no comma before the first field of an object
 };
 
+}  // namespace
+
 // Only plain log file names may be asked for: letters, digits, _ - . and
 // ending in .csv. Anything else - above all a "/" or ".." - is refused, so
 // nobody can ask for some other file in the flash ("path traversal").
-bool safeLogName(const String& name) {
-  if (name.length() < 5 || name.length() > 31 || !name.endsWith(".csv")) return false;
-  if (name.indexOf("..") >= 0) return false;
-  for (size_t i = 0; i < name.length(); i++) {
+bool safeLogName(const char* name) {
+  const size_t n = strlen(name);
+  if (n < 5 || n > 31 || strcmp(name + n - 4, ".csv") != 0) return false;
+  if (strstr(name, "..") != nullptr) return false;
+  for (size_t i = 0; i < n; i++) {
     const char c = name[i];
     if (!isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '-' && c != '.') return false;
   }
   return true;
 }
-}  // namespace
 
-void WebDashboard::begin() {
+void WebDashboard::begin(Ota& ota) {
+  ota_ = &ota;
   lock_ = xSemaphoreCreateMutex();
   cmds_ = xQueueCreate(8, sizeof(WebCmd));   // up to 8 changes waiting for loop()
   if (lock_ == nullptr || cmds_ == nullptr) {
@@ -106,6 +111,7 @@ void WebDashboard::begin() {
   server_.on("/api/control",        HTTP_POST, [this] { handleControl(); });
   server_.on("/api/set",            HTTP_POST, [this] { handleSet(); });
   server_.on("/api/settings/reset", HTTP_POST, [this] { handleReset(); });
+  server_.on("/api/ota",            HTTP_POST, [this] { handleOta(); });
   server_.onNotFound([this] { server_.send(404, "text/plain", "Not here. Try /"); });
 
   // Priority 1, core 0. Serving is mostly waiting on the network, which lets
@@ -162,10 +168,195 @@ void WebDashboard::handleNow() {
     return;
   }
 
+  WebJson::now(json_, sizeof(json_), s);
+  replyJson(200, json_);
+}
+
+void WebDashboard::handleFiles() {
+  WebJson::files(json_, sizeof(json_));
+  replyJson(200, json_);
+}
+
+void WebDashboard::handleLog() {
+  const String name = server_.arg("file");
+  if (!safeLogName(name.c_str())) {
+    server_.send(400, "text/plain", "Bad file name");
+    return;
+  }
+  File f = LittleFS.open("/" + name, FILE_READ);
+  if (!f) {
+    server_.send(404, "text/plain", "No such log");
+    return;
+  }
+  if (server_.hasArg("download")) {   // ask the browser to save it, not show it
+    server_.sendHeader("Content-Disposition", "attachment; filename=" + name);
+  }
+  server_.sendHeader("Cache-Control", "no-store");
+  server_.streamFile(f, "text/csv");  // sent in chunks straight from flash
+  f.close();
+}
+
+// ---------- Under the hood (v1.1.0) ----------
+
+void WebDashboard::handleHood() {
+  server_.send_P(200, "text/html; charset=utf-8", HOOD_PAGE);
+}
+
+void WebDashboard::handleCss() {
+  server_.sendHeader("Cache-Control", "max-age=600");   // the browser may keep it 10 min
+  server_.send_P(200, "text/css; charset=utf-8", DROOG_CSS);
+}
+
+void WebDashboard::replyJson(int code, const char* json) {
+  server_.sendHeader("Cache-Control", "no-store");
+  server_.send(code, "application/json", json);
+}
+
+void WebDashboard::replyError(int code, const char* why) {
+  WebJson::error(json_, sizeof(json_), why);
+  replyJson(code, json_);
+}
+
+// The answer to a change: {"ok":true}, or the error and why.
+void WebDashboard::reply(int code, const char* why) {
+  if (code == 200) replyJson(200, "{\"ok\":true}");
+  else             replyError(code, why);
+}
+
+bool WebDashboard::queueCommand(const WebCmd& c) {
+  return xQueueSend(cmds_, &c, 0) == pdTRUE;   // 0 = don't wait: a full mailbox answers "busy"
+}
+
+void WebDashboard::handleTech() {
+  DashState s;
+  TechState t;
+  if (!snapshot(s, &t)) {
+    server_.send(503, "text/plain", "busy");
+    return;
+  }
+
+  WebJson::tech(json_, sizeof(json_), s, t);
+  replyJson(200, json_);
+}
+
+// The editable settings, with what the page needs to draw a checked input.
+// The values are read straight from `live`: only loop() writes them, and a
+// float or a byte is read in one step, so it can't be caught half-written.
+void WebDashboard::handleSettings() {
+  WebJson::settings(json_, sizeof(json_));
+  replyJson(200, json_);
+}
+
+// Read a request's text as a number. false = missing or not a number.
+static bool parseNumber(const char* text, float& out) {
+  if (text == nullptr || *text == '\0') return false;
+  char* end = nullptr;
+  out = strtof(text, &end);              // end = where the number stopped
+  return end != text && !isnan(out);     // nothing read = not a number
+}
+
+void WebDashboard::handleControl() {
+  const char* why = nullptr;
+  const int code = control(server_.arg("cmd").c_str(), server_.arg("value").c_str(), why);
+  reply(code, why);
+}
+
+void WebDashboard::handleSet() {
+  const char* why = nullptr;
+  const int code = set(server_.arg("key").c_str(), server_.arg("value").c_str(), why);
+  reply(code, why);
+}
+
+void WebDashboard::handleReset() {
+  const char* why = nullptr;
+  const int code = resetSettings(why);
+  reply(code, why);
+}
+
+void WebDashboard::handleOta() {
+  const char* why = nullptr;
+  const int code = update(server_.arg("tag").c_str(), why);
+  reply(code, why);
+}
+
+// ---------- The checked changes, shared with the cloud link (v1.2.0) ----------
+// These run in the web task or the cloud task, never in loop(): they only
+// CHECK a request and QUEUE it. loop() carries it out (handleWebCommands).
+
+int WebDashboard::control(const char* cmd, const char* value, const char*& why) {
+  why = "busy - try again";
+  if (lock_ == nullptr) return 503;
+  DashState s;
+  if (!snapshot(s)) return 503;
+  if (strcmp(s.mode, "TEST") == 0) { why = "a test is running - it drives the heater and fan"; return 409; }
+
+  WebCmd c{};
+  float v = 0;
+  if      (strcmp(cmd, "auto") == 0)   c.type = WebCmd::Type::Auto;
+  else if (strcmp(cmd, "manual") == 0) c.type = WebCmd::Type::Manual;
+  else if (strcmp(cmd, "heater") == 0 || strcmp(cmd, "fan") == 0) {
+    if (!parseNumber(value, v) || v < 0 || v > 100) { why = "value must be 0 to 100"; return 400; }
+    c.type = strcmp(cmd, "heater") == 0 ? WebCmd::Type::Heater : WebCmd::Type::Fan;
+  } else if (strcmp(cmd, "door") == 0) {
+    if (!parseNumber(value, v)) { why = "value must be 1 (on) or 0 (off)"; return 400; }
+    c.type = WebCmd::Type::Door;
+  } else {
+    why = "unknown command";
+    return 400;
+  }
+  c.value = v;
+  if (!queueCommand(c)) return 503;
+  why = nullptr;
+  return 200;
+}
+
+int WebDashboard::set(const char* key, const char* value, const char*& why) {
+  why = "busy - try again";
+  if (lock_ == nullptr) return 503;
+  const int8_t i = Settings::find(key);
+  if (i < 0) { why = "no such setting"; return 400; }
+  float v = 0;
+  if (!parseNumber(value, v)) { why = "not a number"; return 400; }
+  if (const char* bad = Settings::check(i, v)) { why = bad; return 400; }   // checked here for an instant answer
+
+  WebCmd c{};
+  c.type  = WebCmd::Type::Set;
+  c.index = static_cast<uint8_t>(i);
+  c.value = v;
+  if (!queueCommand(c)) return 503;
+  why = nullptr;
+  return 200;
+}
+
+int WebDashboard::resetSettings(const char*& why) {
+  why = "busy - try again";
+  if (lock_ == nullptr) return 503;
+  WebCmd c{};
+  c.type = WebCmd::Type::ResetSettings;
+  if (!queueCommand(c)) return 503;
+  why = nullptr;
+  return 200;
+}
+
+// Updates don't go through loop()'s queue: the Ota object checks the request
+// and starts its own download task (ota.h). loop() sees it's busy and holds
+// the heater off.
+int WebDashboard::update(const char* tag, const char*& why) {
+  if (ota_ == nullptr) { why = "updates are off"; return 503; }
+  return ota_->request(tag, why);
+}
+
+// ---------- The JSON answers, shared with the cloud link (v1.2.0) ----------
+// Built into any buffer, so the web pages and the MQTT link send exactly the same thing.
+
+size_t WebJson::now(char* buf, size_t cap, const DashState& s) {
   const uint8_t p = profileIndex(s.profile);
-  JsonOut j(json_, sizeof(json_));
+  JsonOut j(buf, cap);
   j.open();
   j.text("version",      FW_VERSION);
+  // The clock, in seconds since 1970 (0 = not set yet): the remote page says how old the readings are.
+  const time_t clock = time(nullptr);
+  j.integer("time",      clock > 1700000000 ? static_cast<long>(clock) : 0L);
   j.text("phase",        Batch::phaseName(s.phase));
   j.text("dryingPhase",  Batch::phaseName(s.dryingPhase));
   j.text("profile",      PROFILE_NAME[p]);
@@ -229,13 +420,11 @@ void WebDashboard::handleNow() {
   }
   j.raw("]");
   j.close();
-
-  server_.sendHeader("Cache-Control", "no-store");   // always fresh, never a stored copy
-  server_.send(200, "application/json", json_);
+  return j.length();
 }
 
-void WebDashboard::handleFiles() {
-  JsonOut j(json_, sizeof(json_));
+size_t WebJson::files(char* buf, size_t cap) {
+  JsonOut j(buf, cap);
   j.raw("[");
   bool first = true;
   File root = LittleFS.open("/");
@@ -253,67 +442,11 @@ void WebDashboard::handleFiles() {
     }
   }
   j.raw("]");
-  server_.sendHeader("Cache-Control", "no-store");
-  server_.send(200, "application/json", json_);
+  return j.length();
 }
 
-void WebDashboard::handleLog() {
-  const String name = server_.arg("file");
-  if (!safeLogName(name)) {
-    server_.send(400, "text/plain", "Bad file name");
-    return;
-  }
-  File f = LittleFS.open("/" + name, FILE_READ);
-  if (!f) {
-    server_.send(404, "text/plain", "No such log");
-    return;
-  }
-  if (server_.hasArg("download")) {   // ask the browser to save it, not show it
-    server_.sendHeader("Content-Disposition", "attachment; filename=" + name);
-  }
-  server_.sendHeader("Cache-Control", "no-store");
-  server_.streamFile(f, "text/csv");  // sent in chunks straight from flash
-  f.close();
-}
-
-// ---------- Under the hood (v1.1.0) ----------
-
-void WebDashboard::handleHood() {
-  server_.send_P(200, "text/html; charset=utf-8", HOOD_PAGE);
-}
-
-void WebDashboard::handleCss() {
-  server_.sendHeader("Cache-Control", "max-age=600");   // the browser may keep it 10 min
-  server_.send_P(200, "text/css; charset=utf-8", DROOG_CSS);
-}
-
-void WebDashboard::replyJson(int code, const char* json) {
-  server_.sendHeader("Cache-Control", "no-store");
-  server_.send(code, "application/json", json);
-}
-
-void WebDashboard::replyError(int code, const char* why) {
-  JsonOut j(json_, sizeof(json_));
-  j.open();
-  j.boolean("ok", false);
-  j.text("error", why);
-  j.close();
-  replyJson(code, json_);
-}
-
-bool WebDashboard::queueCommand(const WebCmd& c) {
-  return xQueueSend(cmds_, &c, 0) == pdTRUE;   // 0 = don't wait: a full mailbox answers "busy"
-}
-
-void WebDashboard::handleTech() {
-  DashState s;
-  TechState t;
-  if (!snapshot(s, &t)) {
-    server_.send(503, "text/plain", "busy");
-    return;
-  }
-
-  JsonOut j(json_, sizeof(json_));
+size_t WebJson::tech(char* buf, size_t cap, const DashState& s, const TechState& t) {
+  JsonOut j(buf, cap);
   j.open();
   // The box itself. ESP.* and WiFi.* just read the chip: safe from this task.
   j.text("version",      FW_VERSION);
@@ -334,6 +467,21 @@ void WebDashboard::handleTech() {
   j.integer("fsUsedKB",  static_cast<long>(LittleFS.usedBytes() / 1024));
   j.integer("fsTotalKB", static_cast<long>(LittleFS.totalBytes() / 1024));
   j.integer("batchNo",   s.batchNo);
+
+  // Remote: the cloud link and firmware updates (v1.2.0)
+  j.text("cloud",        t.cloud);
+  j.text("cloudError",   t.cloudError);
+  j.integer("cloudSent", static_cast<long>(t.cloudSent));
+  j.integer("cloudGot",  static_cast<long>(t.cloudGot));
+  j.boolean("cloudWatched", t.cloudWatched);
+  j.boolean("pinSet",    t.pinSet);
+  j.text("otaRepo",      OTA_REPO);
+  j.text("update",       t.update);
+  j.text("updateError",  t.updateError);
+  j.integer("updatePct", t.updatePct);
+  j.integer("updateCode", t.updateCode);
+  j.boolean("updateTrial", t.updateTrial);
+  j.text("updateTag",    t.updateTag);
 
   // Climate and the heater's PI loop
   j.text("sensor",      t.sensor);
@@ -430,14 +578,11 @@ void WebDashboard::handleTech() {
   j.integer("phoneWaiting", static_cast<long>(t.phoneWaiting));
   j.integer("phoneLast",    static_cast<long>(t.phoneLast));
   j.close();
-  replyJson(200, json_);
+  return j.length();
 }
 
-// The editable settings, with what the page needs to draw a checked input.
-// The values are read straight from `live`: only loop() writes them, and a
-// float or a byte is read in one step, so it can't be caught half-written.
-void WebDashboard::handleSettings() {
-  JsonOut j(json_, sizeof(json_));
+size_t WebJson::settings(char* buf, size_t cap) {
+  JsonOut j(buf, cap);
   j.raw("[");
   for (uint8_t i = 0; i < Settings::count(); i++) {
     const SettingInfo& s = Settings::info(i);
@@ -456,61 +601,14 @@ void WebDashboard::handleSettings() {
     j.close();
   }
   j.raw("]");
-  replyJson(200, json_);
+  return j.length();
 }
 
-// Read the "value" field as a number. false = missing or not a number.
-static bool argNumber(WebServer& server, float& out) {
-  if (!server.hasArg("value")) return false;
-  const String text = server.arg("value");
-  char* end = nullptr;
-  out = strtof(text.c_str(), &end);           // end = where the number stopped
-  return end != text.c_str() && !isnan(out);  // nothing read = not a number
-}
-
-void WebDashboard::handleControl() {
-  DashState s;
-  if (!snapshot(s)) { replyError(503, "busy - try again"); return; }
-  if (strcmp(s.mode, "TEST") == 0) { replyError(409, "a test is running - it drives the heater and fan"); return; }
-
-  const String cmd = server_.arg("cmd");
-  WebCmd c{};
-  float v = 0;
-  if      (cmd == "auto")   c.type = WebCmd::Type::Auto;
-  else if (cmd == "manual") c.type = WebCmd::Type::Manual;
-  else if (cmd == "heater" || cmd == "fan") {
-    if (!argNumber(server_, v) || v < 0 || v > 100) { replyError(400, "value must be 0 to 100"); return; }
-    c.type = cmd == "heater" ? WebCmd::Type::Heater : WebCmd::Type::Fan;
-  } else if (cmd == "door") {
-    if (!argNumber(server_, v)) { replyError(400, "value must be 1 (on) or 0 (off)"); return; }
-    c.type = WebCmd::Type::Door;
-  } else {
-    replyError(400, "unknown command");
-    return;
-  }
-  c.value = v;
-  if (!queueCommand(c)) { replyError(503, "busy - try again"); return; }
-  replyJson(200, "{\"ok\":true}");
-}
-
-void WebDashboard::handleSet() {
-  const int8_t i = Settings::find(server_.arg("key").c_str());
-  if (i < 0) { replyError(400, "no such setting"); return; }
-  float v = 0;
-  if (!argNumber(server_, v)) { replyError(400, "not a number"); return; }
-  if (const char* why = Settings::check(i, v)) { replyError(400, why); return; }   // checked here for an instant answer
-
-  WebCmd c{};
-  c.type  = WebCmd::Type::Set;
-  c.index = static_cast<uint8_t>(i);
-  c.value = v;
-  if (!queueCommand(c)) { replyError(503, "busy - try again"); return; }
-  replyJson(200, "{\"ok\":true}");
-}
-
-void WebDashboard::handleReset() {
-  WebCmd c{};
-  c.type = WebCmd::Type::ResetSettings;
-  if (!queueCommand(c)) { replyError(503, "busy - try again"); return; }
-  replyJson(200, "{\"ok\":true}");
+size_t WebJson::error(char* buf, size_t cap, const char* why) {
+  JsonOut j(buf, cap);
+  j.open();
+  j.boolean("ok", false);
+  j.text("error", why);
+  j.close();
+  return j.length();
 }

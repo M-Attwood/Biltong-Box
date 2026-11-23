@@ -35,4 +35,6 @@ These keep their own licences:
 - the Arduino-ESP32 core and ESP-IDF;
 - the U8g2 display library;
 - the Google Fonts the web pages load (SIL Open Font License);
-- the ISRG root certificates in `firmware/include/ntfy_roots.h`, which are public data.
+- the root certificates in `firmware/include/trusted_roots.h` (ISRG, USERTrust, DigiCert), which are public data;
+- MQTT.js (MIT licence), which the remote pages load from a CDN;
+- the test kit's npm packages in `firmware/tools/remote_test/` (aedes, mqtt, ws: MIT licence), which are never part of the firmware.

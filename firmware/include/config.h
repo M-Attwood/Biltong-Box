@@ -9,7 +9,8 @@
 // software change, third = a bug fix. Shown in the dashboard's footer.
 //   1.0.0  batch 1 (box 1)
 //   1.1.0  no fan ceiling, the adaptive fan controller, the Under the hood page
-constexpr const char* FW_VERSION = "1.1.0";
+//   1.2.0  truly remote: the cloud link, the remote dashboard, updates from GitHub
+constexpr const char* FW_VERSION = "1.2.0";
 
 // --- Door switch (Mini reed module, KY-021) ---
 // The reed sits on the tub's rim and the magnet on its lid, which is the door.
@@ -223,7 +224,7 @@ constexpr uint32_t DISPLAY_RETURN_MS   = 30000;   // back to the main screen 30 
 
 // --- Wi-Fi (step 13) ---
 // The Wi-Fi name and password are NOT here: they go in include/secrets.h,
-// which git ignores (the README shows its 3 lines).
+// which git ignores, and from there into the box's flash (secret_store.h).
 constexpr const char* WIFI_HOSTNAME           = "biltong";       // -> biltong.local
 constexpr uint32_t    WIFI_CONNECT_TIMEOUT_MS = 20000;           // one try gets this long
 constexpr uint32_t    WIFI_RETRY_MIN_MS       = 5000;            // the first wait after a failed try...
@@ -245,6 +246,32 @@ constexpr uint32_t    NTFY_TIMEOUT_MS   = 10000;               // per try
 constexpr uint8_t     NTFY_MAX_TRIES    = 8;                   // then give up on that message
 constexpr uint32_t    NTFY_RETRY_MIN_MS = 15000;               // 15 s, 30 s, 1 min ... between tries
 constexpr uint32_t    NTFY_RETRY_MAX_MS = 10 * 60 * 1000;      // ...up to 10 min (8 tries span ~25 min)
+
+// --- Remote: the cloud link (v1.2.0) ---
+// The box keeps one connection open to an MQTT "broker" on the internet
+// (HiveMQ Cloud, free). Your phone or laptop connects to the same broker from
+// anywhere, so neither has to reach the other directly. See cloud_link.h.
+// The broker's address, user name and password are secrets (include/secrets.h),
+// and so is the Under the hood PIN.
+constexpr const char* CLOUD_BOX_ID     = "box1";          // its topics: droog/box1/...
+constexpr uint16_t    CLOUD_PORT       = 8883;            // MQTT over TLS
+constexpr uint32_t    CLOUD_SLOW_MS    = 60 * 1000UL;     // readings sent this often when nobody's watching
+constexpr uint32_t    CLOUD_FAST_MS    = 2000;            // ...and this often while a page is open
+constexpr uint32_t    CLOUD_WATCH_MS   = 60 * 1000UL;     // a page counts as open this long after it last said so
+constexpr uint32_t    CLOUD_TASK_STACK = 8 * 1024;        // bytes
+constexpr size_t      CLOUD_LOG_CHUNK  = 3 * 1024;        // a log file is sent in pieces this big
+constexpr uint32_t    PIN_RETRY_MS     = 5000;            // after a wrong PIN, every PIN waits this long
+constexpr const char* REMOTE_PAGE_URL  = "https://m-attwood.github.io/Biltong-Box/remote/";
+
+// --- Firmware updates over the internet (v1.2.0) ---
+// Only from this project's GitHub releases: the box builds the address itself
+// from the version asked for, so nothing else can be installed. See ota.h.
+constexpr const char* OTA_REPO       = "M-Attwood/Biltong-Box";
+constexpr const char* OTA_FILE       = "firmware.bin";      // attached to each release
+constexpr uint32_t    OTA_TASK_STACK = 10 * 1024;           // bytes: TLS needs a deep stack
+constexpr uint32_t    OTA_TIMEOUT_MS = 20000;               // no data for this long = give up
+constexpr uint32_t    OTA_HEALTHY_MS = 2 * 60 * 1000UL;     // new firmware is on trial this long...
+constexpr uint32_t    OTA_GIVE_UP_MS = 10 * 60 * 1000UL;    // ...and goes back to the old one if it can't reach the cloud by now
 
 // What gets sent: see alerts.h.
 constexpr uint32_t ALERT_DOOR_OPEN_MS      = 10 * 60 * 1000UL;   // door open this long while drying

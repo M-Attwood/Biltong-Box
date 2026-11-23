@@ -26,14 +26,16 @@ The task watchdog reboots the chip if a pass ever takes more than 5 s.
 | Core 1, timer ISR at 10 kHz | samples the fan tach straight from the GPIO input register; a level counts once it's held for 4 samples | two `volatile` counters |
 | Core 0, web task (priority 1) | HTTP server: pages, JSON, CSV streaming from LittleFS | a **mutex-guarded snapshot** (`DashState`, `TechState`) and a **command queue** (`WebCmd`) |
 | Core 0, ntfy task (priority 0) | HTTPS POST to ntfy.sh, retries with back-off | a **message queue** |
+| Core 0, cloud task (priority 0) + esp-mqtt's task | MQTT over TLS: readings, requests, log pieces ([remote.md](remote.md)) | the same snapshot and checked commands as the web task |
+| Core 0, update task (priority 0, only while updating) | downloads a GitHub release into the spare slot | `busy()` holds the heater off; `restartDue()` restarts from `loop()` |
 
-**Why the ntfy task runs at priority 0:** a TLS handshake keeps the CPU busy for about a second. At the same priority as the idle task, the two take turns, so the idle task still feeds the watchdog.
+**Why the ntfy, cloud and update tasks run at priority 0:** a TLS handshake keeps the CPU busy for about a second. At the same priority as the idle task, the two take turns, so the idle task still feeds the watchdog.
 
 ## What survives a restart
 
 | Where | What |
 |---|---|
-| NVS (Preferences) | the batch (phase, times, start weight), scale zero and calibration, door switch on/off, the 24 tunable settings |
+| NVS (Preferences) | the batch (phase, times, start weight), scale zero and calibration, door switch on/off, the 24 tunable settings, the secrets (Wi-Fi, ntfy, cloud login, PIN) and the update being tried |
 | LittleFS | one CSV log per batch, plus test logs; the oldest are removed when space runs low |
 | RTC memory | the heater's time-limit buckets. They survive a reboot but not a power cut, so a crash loop can't hand out fresh high-heat time |
 
@@ -50,7 +52,8 @@ The task watchdog reboots the chip if a pass ever takes more than 5 s.
 | `scale` · `progress` · `still_detector` | HX710C bit-banging; robust weighing and phase ends; the stillness check |
 | `settings` | the table of live, range-checked settings saved to flash |
 | `wifi_link` · `ntfy` · `alerts` | Wi-Fi with back-off, mDNS and NTP; pinned-TLS push messages; the rules for what to send |
-| `web_dashboard` (+ `web_page.h`, `web_hood.h`, `web_css.h`) | HTTP server and the two pages |
+| `web_dashboard` (+ `web_page.h`, `web_hood.h`, `web_css.h`) | HTTP server and the two pages; the shared JSON and checked changes |
+| `cloud_link` · `ota` · `secret_store` (+ `trusted_roots.h`) | the MQTT link and its PIN; updates from GitHub with rollback; secrets kept in flash, not in the firmware |
 | `display` · `status_leds` · `button` · `debounced_input` | the box's own interface |
 | `test_run` · `test_log` | test programs on the box (heat ramp, quick, tune, check) and their logs |
 | `watchdog` | task watchdog and the reason for the last restart |

@@ -83,3 +83,10 @@ the extra model error.
 **Limits:** with no room sensor, the room is assumed to drift in a straight line,
 so run the test somewhere steady (an inside room). A test with the heater capped below
 100 % still works, but its time constants are less trustworthy.
+
+## The remote pages
+
+| Script | Runs with | Does |
+|---|---|---|
+| `build_remote.py` | your normal `python` | Copies the box's pages out of `include/web_*.h` into `docs/remote/`, rewires their links and adds `remote.js`. Run it after changing a page (the release workflow checks it was) |
+| `remote_test/` | Node.js (`npm install`, then `npm start`) | A local MQTT broker and a pretend box, so the remote pages can be tried without the box. See [docs/remote.md](../../docs/remote.md) |

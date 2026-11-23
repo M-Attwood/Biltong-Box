@@ -65,7 +65,7 @@
 //   0-9 = fan speed 0-90 %      f = fan 100 %      t = tach debug (raw vs clean rpm)
 //   +   = heater up 10 %        -  = heater down 10 %   x = heater OFF
 //   z   = scale zero (EMPTY rack)   c = calibrate (known mass on)   w = scale raw view
-//   n   = Wi-Fi status: network, IP address, biltong.local, signal, clock, phone messages
+//   n   = Wi-Fi status: network, IP address, biltong.local, signal, clock, phone messages, cloud
 //   m   = send a test message to your phone (ntfy)
 
 #include <Arduino.h>
@@ -98,6 +98,9 @@
 #include "alerts.h"
 #include "web_dashboard.h"
 #include "settings.h"
+#include "secret_store.h"
+#include "ota.h"
+#include "cloud_link.h"
 
 using Mode  = StatusLeds::Mode;
 using Phase = Batch::Phase;
@@ -148,6 +151,8 @@ WifiLink wifi;             // home Wi-Fi, biltong.local and the clock (step 13)
 Ntfy        ntfy;          // sends phone messages in the background (step 14)
 PhoneAlerts alerts;        // decides which messages to send
 WebDashboard dashboard;    // the web page at http://biltong.local (step 15)
+Ota          ota;          // firmware updates from GitHub, with rollback (v1.2.0)
+CloudLink    cloud;        // the remote dashboard, through an MQTT broker (v1.2.0)
 
 // Who drives the heater and fan: the brain (AUTO), the Serial keys (MANUAL),
 // or a scripted tuning test (TEST - see test_run.h).
@@ -660,6 +665,10 @@ void handleSerialKeys() {
       case 'n':
         wifi.printStatus();
         ntfy.printStatus();
+        Serial.printf("Cloud: %s%s%s - %u sent, %u received\n", cloud.stateText(),
+                      cloud.errorText()[0] ? " - last problem: " : "", cloud.errorText(),
+                      static_cast<unsigned>(cloud.sent()), static_cast<unsigned>(cloud.got()));
+        Serial.printf("Update: %s%s%s\n", ota.stateText(), ota.error()[0] ? " - " : "", ota.error());
         break;
       case 'm':
         if (!ntfy.send("Test from the biltong box", "If you can read this, phone messages work.",
@@ -762,6 +771,7 @@ const char* heaterBlockReason() {
   if (fan.stalled() || fan.rpm() < FAN_STALL_RPM)       return "fan not proven spinning";
   if (doorSwitchOn && !doorSwitch.active())             return "door open";
   if (batch.phase() == Phase::Fault)                    return "fault active";
+  if (ota.busy())                                       return "updating firmware";
   return nullptr;
 }
 
@@ -977,6 +987,18 @@ void handleDashboard() {
   t.phoneDropped    = ntfy.dropped();
   t.phoneWaiting    = ntfy.waiting();
   t.phoneLast       = ntfy.lastCode();
+  t.cloud           = cloud.stateText();
+  t.cloudError      = cloud.errorText();
+  t.cloudSent       = cloud.sent();
+  t.cloudGot        = cloud.got();
+  t.cloudWatched    = cloud.watched();
+  t.pinSet          = Secrets::hoodPin()[0] != '\0';
+  t.update          = ota.stateText();
+  t.updateError     = ota.error();
+  t.updatePct       = ota.percent();
+  t.updateCode      = ota.httpCode();
+  t.updateTrial     = ota.onTrial();
+  strncpy(t.updateTag, ota.tag(), sizeof(t.updateTag) - 1);
   dashboard.publish(s, t);
 }
 
@@ -1023,6 +1045,26 @@ void handleWebCommands() {
         break;
     }
   }
+}
+
+// ---------- Remote: updates and the cloud (v1.2.0) ----------
+
+// A new firmware is downloaded and checked: restart into it. The heater off
+// first and the batch saved, so it carries on exactly where it was.
+void restartForUpdate() {
+  heater.setPercent(0);
+  heater.update(false);     // off now, not at the end of its 2 s window
+  store.saveNow(batch);
+  Serial.println("Update: restarting into the new firmware");
+  Serial.flush();           // wait until the line is out
+  ESP.restart();
+}
+
+void handleRemote() {
+  // The update trial: keep the new firmware, or go back to the old one.
+  ota.update(cloud.enabled(), cloud.reachedOnce());
+  if (const char* news = ota.takeNews())   ntfy.send("Droog firmware", news, Ntfy::Priority::High, "arrows_counterclockwise");
+  if (ota.restartDue()) restartForUpdate();
 }
 
 void handleDisplay() {
@@ -1087,6 +1129,11 @@ void setup() {
   // reads them: the heater's time limits, the recipe, the PI gains.
   Settings::begin();
   applySettings();
+  // The Wi-Fi login, phone topic, cloud login and PIN: from secrets.h (a USB
+  // build) into flash, then back out (secret_store.h). Before Wi-Fi starts.
+  Secrets::begin();
+  // Was this firmware just installed over the internet? Then it's on trial (ota.h).
+  ota.begin();
   Serial.printf("Last restart: %s\n", Watchdog::lastResetReason());
   Serial.println("Mode: AUTO. Any fan/heater key = MANUAL, a = back to AUTO, p = control debug, s = bench speed-up");
   Serial.println("Keys: +/- = heater, x = heater off, 0-9/f = fan, t = tach debug, l/d = logs, h = watchdog test");
@@ -1140,7 +1187,12 @@ void setup() {
 
   // The dashboard needs Wi-Fi's network stack, which wifi.begin() has started -
   // unless there's no secrets.h, in which case there's no network to serve on.
-  if (wifi.state() != WifiLink::State::Off) dashboard.begin();
+  if (wifi.state() != WifiLink::State::Off) dashboard.begin(ota);
+
+  // The cloud link uses the dashboard's readings and checks, so it starts
+  // after it - and only with a cloud login in flash.
+  if (dashboard.running()) cloud.begin(dashboard);
+  else                     Serial.println("Cloud: OFF - no Wi-Fi");
 
   // Start the watchdog LAST, so the slow start-up above can't trip it.
   Watchdog::begin(WATCHDOG_TIMEOUT_S);
@@ -1190,4 +1242,5 @@ void loop() {
   wifi.update();         // joins, re-joins after a drop-out, starts biltong.local and the clock
   alerts.update(alertInputs(), ntfy);   // queues a phone message when something changes
   handleDashboard();                    // once a second: fresh readings for the web page
+  handleRemote();                       // the update trial; restarts into a new firmware
 }

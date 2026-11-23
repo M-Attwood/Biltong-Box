@@ -1,0 +1,25 @@
+/* remote.css - the remote dashboard's own pieces (Droog v1.2.0): the status
+   bar, and the log-in and PIN boxes. Everything else is droog.css, the box's. */
+body{padding-bottom:72px}
+/* Centred with left + right + margin:auto, not left:50% - that would cap the bar at half the screen's width. */
+.rm-bar{position:fixed;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom,0px));margin:0 auto;width:fit-content;z-index:50;
+  display:flex;align-items:center;gap:10px;padding:7px 8px 7px 14px;border-radius:999px;
+  background:var(--panel);color:var(--panel-ink);font-family:var(--mono);font-size:12px;box-shadow:0 6px 24px rgba(0,0,0,.28)}
+.rm-bar .dot{flex:none}
+.rm-bar span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.rm-bar button{flex:none;background:none;border:1px solid var(--panel-muted);color:var(--panel-ink);border-radius:999px;
+  padding:3px 10px;font:inherit;cursor:pointer}
+.rm-veil{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:16px;
+  background:rgba(12,9,9,.72);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+.rm-veil[hidden]{display:none}
+.rm-card{width:min(420px,100%);max-height:100%;overflow:auto;background:var(--bg);color:var(--ink);border:1px solid var(--line);
+  border-radius:14px;padding:26px 22px;display:grid;gap:14px}
+.rm-card h2{font-size:34px}
+.rm-card label{display:grid;gap:6px;font-size:14px;color:var(--muted)}
+.rm-card input:not([type=checkbox]){font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;
+  background:var(--surface);color:var(--ink);width:100%}
+.rm-card .rm-check{display:flex;align-items:center;gap:8px}
+.rm-card .btn{justify-self:start;padding:10px 18px;font-size:14px}
+.rm-note{margin:0;font-size:14px;color:var(--muted)}
+.rm-err{margin:0;color:var(--fault);font-family:var(--mono);font-size:13px}
+.rm-err:empty{display:none}

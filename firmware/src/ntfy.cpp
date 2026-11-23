@@ -2,19 +2,14 @@
 
 #include "ntfy.h"
 #include "config.h"
-#include "ntfy_roots.h"
+#include "trusted_roots.h"
+#include "secret_store.h"   // the topic (v1.2.0: kept in flash, not in the firmware)
 #include <WiFi.h>
 #include <WiFiClientSecure.h>   // HTTPS: an encrypted (TLS) connection with certificate checks
 #include <HTTPClient.h>         // builds and sends the web request
 
-// The topic is the secret part, so it lives in secrets.h (see wifi_link.cpp
-// for __has_include). No topic = no phone messages; everything else still works.
-#if __has_include("secrets.h")
-#include "secrets.h"
-#endif
-#ifndef NTFY_TOPIC
-#define NTFY_TOPIC ""
-#endif
+// The topic is the secret part: it comes from secrets.h through the flash
+// (secret_store.h). No topic = no phone messages; everything else still works.
 
 namespace {
 // strncpy() that always ends the text properly, even if it had to cut it short.
@@ -36,8 +31,8 @@ const char* resultText(int code) {
 }  // namespace
 
 void Ntfy::begin() {
-  if (NTFY_TOPIC[0] == '\0') {
-    Serial.println("Phone: OFF - add #define NTFY_TOPIC to include/secrets.h");
+  if (Secrets::ntfyTopic()[0] == '\0') {
+    Serial.println("Phone: OFF - add #define NTFY_TOPIC to include/secrets.h and flash over USB");
     return;
   }
 
@@ -126,13 +121,13 @@ void Ntfy::run() {
 
 int Ntfy::post(const Message& m) {
   WiFiClientSecure tls;              // the encrypted connection
-  tls.setCACert(NTFY_ROOT_CAS);      // only talk if ntfy.sh's certificate chains to these roots
+  tls.setCACert(TRUSTED_ROOT_CAS);   // only talk if ntfy.sh's certificate chains to these roots
   tls.setHandshakeTimeout(NTFY_TIMEOUT_MS / 1000);   // this one is in seconds
 
   HTTPClient http;
   http.setConnectTimeout(NTFY_TIMEOUT_MS);
   http.setTimeout(NTFY_TIMEOUT_MS);
-  if (!http.begin(tls, String(NTFY_SERVER) + "/" + NTFY_TOPIC)) return -100;
+  if (!http.begin(tls, String(NTFY_SERVER) + "/" + Secrets::ntfyTopic())) return -100;
 
   // ntfy reads its options from HTTP headers. Headers must be plain ASCII,
   // which is why titles say "C" and not "°C" (the body can hold anything).
@@ -140,7 +135,9 @@ int Ntfy::post(const Message& m) {
   const char priority[2] = { static_cast<char>('0' + m.priority), '\0' };   // e.g. "4"
   http.addHeader("Priority", priority);
   if (m.tags[0] != '\0') http.addHeader("Tags", m.tags);
-  http.addHeader("Click", String("http://") + WIFI_HOSTNAME + ".local/");   // tap the message: open the dashboard
+  // Tap the message: open the dashboard - the remote one if the cloud is set up.
+  if (Secrets::mqttHost()[0] != '\0') http.addHeader("Click", REMOTE_PAGE_URL);
+  else                                http.addHeader("Click", String("http://") + WIFI_HOSTNAME + ".local/");
   http.addHeader("Content-Type", "text/plain; charset=utf-8");
 
   // A message that had to wait (Wi-Fi down, ntfy busy) says how old it is.
@@ -156,7 +153,7 @@ int Ntfy::post(const Message& m) {
 
 void Ntfy::printStatus() const {
   if (!enabled()) {
-    Serial.println("Phone: OFF - no NTFY_TOPIC in include/secrets.h");
+    Serial.println("Phone: OFF - no NTFY_TOPIC (include/secrets.h, flashed over USB)");
     return;
   }
   Serial.printf("Phone: %u sent, %u gave up, %u dropped, %u waiting. Last result: %d (%s)\n",

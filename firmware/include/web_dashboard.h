@@ -15,6 +15,7 @@
 //   POST /api/control          cmd = auto | manual | heater | fan | door, value
 //   POST /api/set              key, value: change one setting
 //   POST /api/settings/reset   every setting back to its default
+//   POST /api/ota              tag: install that GitHub release (ota.h, v1.2.0)
 //
 // Two tasks, one set of readings: loop() owns the batch, sensors and outputs,
 // and the web task must never touch them while loop() is half-way through
@@ -27,9 +28,14 @@
 //     into a QUEUE, and loop() carries it out (handleWebCommands in main.cpp) -
 //     the same mailbox idea as the phone messages, the other way round.
 //
-// No PIN, by choice: anyone on the home Wi-Fi can use the controls. The safety
-// layers (35 C ceiling, interlocks, heater time limits, watchdog) can't be
-// switched off from here.
+// No PIN at home, by choice: anyone on the home Wi-Fi can use the controls.
+// Over the internet (cloud_link.h) the Under the hood requests need the PIN.
+// The safety layers (35 C ceiling, interlocks, heater time limits, watchdog)
+// can't be switched off from either.
+//
+// v1.2.0: the JSON answers (WebJson::) and the checked changes (control, set,
+// resetSettings) are public, so the cloud link sends and does exactly what
+// this web server does.
 
 #pragma once
 #include <Arduino.h>
@@ -39,6 +45,8 @@
 #include <freertos/queue.h>
 #include "batch.h"
 #include "profile.h"
+
+class Ota;   // ota.h: "there is a class called Ota" is all this file needs
 
 // Everything /api/now reports. Only numbers, flags and pointers to fixed
 // texts (string literals live for ever), so copying it is safe.
@@ -105,7 +113,34 @@ struct TechState {
   bool     phoneOn = false;
   uint32_t phoneSent = 0, phoneFailed = 0, phoneDropped = 0, phoneWaiting = 0;
   int32_t  phoneLast = 0;
+  // Remote: the cloud link and firmware updates (v1.2.0)
+  const char* cloud       = "off";      // off | waiting for Wi-Fi | connecting | connected | ...
+  const char* cloudError  = "";
+  uint32_t    cloudSent = 0, cloudGot = 0;
+  bool        cloudWatched = false;     // a remote page is open
+  bool        pinSet = false;           // a hood PIN exists (no PIN = no remote hood)
+  const char* update      = "idle";     // idle | downloading | installed | failed
+  const char* updateError = "";
+  uint8_t     updatePct   = 0;
+  int16_t     updateCode  = 0;          // GitHub's HTTP answer, when it said no
+  bool        updateTrial = false;      // this firmware is on trial (just updated)
+  char        updateTag[16] = "";       // the release being installed
 };
+
+// The JSON answers, built into any buffer. The web pages and the cloud link
+// both use them, so they always send exactly the same thing. Each returns
+// how long the text is.
+namespace WebJson {
+size_t now(char* buf, size_t cap, const DashState& s);
+size_t tech(char* buf, size_t cap, const DashState& s, const TechState& t);
+size_t settings(char* buf, size_t cap);
+size_t files(char* buf, size_t cap);
+size_t error(char* buf, size_t cap, const char* why);   // {"ok":false,"error":"..."}
+}  // namespace WebJson
+
+// A log file name that's safe to open: letters, digits, _ - . and ending in
+// .csv - never a "/" or "..". Used by the web server and the cloud link.
+bool safeLogName(const char* name);
 
 // A change asked for on the web page, carried out by loop().
 struct WebCmd {
@@ -117,10 +152,20 @@ struct WebCmd {
 
 class WebDashboard {
 public:
-  void begin();                                              // setup(), after wifi.begin()
+  void begin(Ota& ota);                                      // setup(), after wifi.begin()
   void publish(const DashState& s, const TechState& t);      // loop(), once a second
   bool takeCommand(WebCmd& c);                               // loop(): the next change asked for, if any
   bool running() const { return lock_ != nullptr; }
+  bool snapshot(DashState& s, TechState* t = nullptr);       // any task: a copy of the latest readings
+
+  // A change asked for - from the web page, or from the cloud link. Checked
+  // here, then queued for loop(). The answer is an HTTP-style code: 200 =
+  // queued; 400 = bad request, 409 = not now, 503 = busy, each with *why.
+  // value is text, straight from the request (e.g. "40").
+  int control(const char* cmd, const char* value, const char*& why);   // auto | manual | heater | fan | door
+  int set(const char* key, const char* value, const char*& why);
+  int resetSettings(const char*& why);
+  int update(const char* tag, const char*& why);                       // install a GitHub release
 
 private:
   static void taskEntry(void* self);
@@ -137,14 +182,16 @@ private:
   void handleControl();
   void handleSet();
   void handleReset();
+  void handleOta();
+  void reply(int code, const char* why);   // {"ok":true}, or the error
   bool queueCommand(const WebCmd& c);
   void replyJson(int code, const char* json);
   void replyError(int code, const char* why);
-  bool snapshot(DashState& s, TechState* t = nullptr);   // copy out under the mutex
 
   WebServer         server_{80};       // port 80: the normal one for http://
   SemaphoreHandle_t lock_ = nullptr;   // the mutex that guards state_ and tech_
   QueueHandle_t     cmds_ = nullptr;   // web task -> loop()
+  Ota*              ota_  = nullptr;   // firmware updates (ota.h)
   DashState         state_;
   TechState         tech_;
   char              json_[6144];       // the JSON answers are built here (kept off the task's stack)

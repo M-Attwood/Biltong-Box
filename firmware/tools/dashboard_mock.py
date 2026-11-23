@@ -4,8 +4,10 @@ It pretends to be the box: it serves the pages straight out of
 include/web_page.h, include/web_hood.h and include/web_css.h, plus made-up
 answers for every /api/... address (a 40-hour batch, 1 row every 5 minutes).
 The controls and settings work too: they change the pretend box's state, and
-the settings are range-checked like the real ones. Use it to see page changes
-before uploading.
+the settings are range-checked like the real ones. A firmware update (v1.2.0)
+is acted out: downloading, installed, on trial. The log grows a row every 10 s
+and /log takes &from=N, like the real box. Use it to see page changes before
+uploading, and behind tools/remote_test/ to try the remote pages.
 
     python tools/dashboard_mock.py          then open http://localhost:8765
     python tools/dashboard_mock.py 9000     another port
@@ -63,6 +65,23 @@ SETTINGS = [
 ]
 values = {s[0]: s[8] for s in SETTINGS}
 box = {"mode": "AUTO", "heater": 46, "fan": 34, "door_on": True}
+fw = {"version": "1.2.0", "tag": "", "started": 0.0, "error": ""}   # a pretend firmware update
+
+
+def update_state():
+    """Act out an update: 8 s downloading, 3 s installed, then the new version, on trial for 20 s."""
+    if not fw["tag"]:
+        return "failed" if fw["error"] else "idle", 0, False
+    t = time.time() - fw["started"]
+    if t < 8:
+        return "downloading", int(t / 8 * 100), False
+    if t < 11:
+        return "installed - restarting", 100, False
+    fw["version"] = fw["tag"][1:]
+    if t < 31:
+        return "on trial", 0, True
+    fw["tag"] = ""
+    return "idle", 0, False
 
 
 def check(key, v):
@@ -97,10 +116,12 @@ def phase_at(h):
 
 
 def fake_log():
+    """The batch log so far: 40 h, plus a row (5 min) for every 10 s the mock has run."""
     random.seed(1)
+    end_h = 40 + int((time.time() - STARTED) / 10) * 5 / 60
     rows = ["batch_s,phase,temp_c,rh_pct,weight_g,fan_pct,heater_pct,loss_pct,integrity_pt,note"]
     h = 0.0
-    while h <= 40:
+    while h <= end_h + 1e-6:
         ph = phase_at(h)
         aim = 23 if ph == "DRYING 1" else 27.5
         t = aim - 1.5 * math.exp(-h / 1.5) + random.uniform(-0.3, 0.3)
@@ -128,7 +149,7 @@ def now_state():
     loss = loss_at(h)
     applied = box["heater"]
     return {
-        "version": "1.1.0", "phase": "DRYING 2", "dryingPhase": "DRYING 2", "profile": "MEDIUM",
+        "version": fw["version"], "time": int(time.time()), "phase": "DRYING 2", "dryingPhase": "DRYING 2", "profile": "MEDIUM",
         "targetPct": values["loss_med"], "batchNo": 3, "batchHours": round(h, 2), "speed": 1, "mode": box["mode"],
         "fault": 0, "faultText": "", "tempC": round(27.4 + random.uniform(-0.2, 0.2), 2),
         "rh": round(53 + random.uniform(-1, 1), 1), "aimC": values["d2_aim"],
@@ -145,8 +166,12 @@ def now_state():
 
 def tech_state():
     n = now_state()
+    upd, pct, trial = update_state()
     return {
-        "version": "1.1.0", "built": "Nov 23 2026 10:12:41", "chip": "ESP32-D0WD-V3", "chipRev": 3, "cpuMHz": 240,
+        "cloud": "connected", "cloudError": "", "cloudSent": 1234, "cloudGot": 56, "cloudWatched": True,
+        "pinSet": True, "otaRepo": "M-Attwood/Biltong-Box", "update": upd, "updateError": fw["error"],
+        "updatePct": pct, "updateCode": 0, "updateTrial": trial, "updateTag": fw["tag"],
+        "version": fw["version"], "built": "Nov 23 2026 10:12:41", "chip": "ESP32-D0WD-V3", "chipRev": 3, "cpuMHz": 240,
         "flashMB": 16, "psramKB": 2048, "heapKB": 171, "heapMinKB": 142, "uptimeS": n["uptimeS"],
         "restart": "power on", "mode": box["mode"], "ip": "192.168.1.57", "rssi": -63, "channel": 6,
         "fsUsedKB": 412, "fsTotalKB": 9984, "batchNo": 3,
@@ -195,8 +220,9 @@ class Box(BaseHTTPRequestHandler):
         elif url.path == "/api/files":
             self.json(200, [{"name": f"batch_{n:04d}.csv", "size": s} for n, s in ((1, 210000), (2, 288000), (3, 61000))])
         elif url.path == "/log":
-            name = parse_qs(url.query).get("file", [""])[0]
-            self.reply(200, "text/csv", fake_log() if name else b"")
+            q = parse_qs(url.query)
+            name, start = q.get("file", [""])[0], int(q.get("from", ["0"])[0] or 0)
+            self.reply(200, "text/csv", fake_log()[start:] if name else b"")
         else:
             self.reply(404, "text/plain", b"Not here. Try /")
 
@@ -235,6 +261,16 @@ class Box(BaseHTTPRequestHandler):
             return self.json(200, {"ok": True})
         if url.path == "/api/settings/reset":
             values.update({s[0]: s[8] for s in SETTINGS})
+            return self.json(200, {"ok": True})
+        if url.path == "/api/ota":
+            tag = form.get("tag", "")
+            if not re.fullmatch(r"v\d[\d.]{0,10}", tag):
+                return self.json(400, {"ok": False, "error": "not a release name (like v1.2.1)"})
+            if tag == "v" + fw["version"]:
+                return self.json(409, {"ok": False, "error": "the box is already running that version"})
+            if update_state()[0] != "idle":
+                return self.json(409, {"ok": False, "error": "an update is already under way"})
+            fw.update(tag=tag, started=time.time(), error="")
             return self.json(200, {"ok": True})
         self.reply(404, "text/plain", b"Not here")
 

@@ -7,6 +7,40 @@ Versions are **`BOX.SOFTWARE.FIX`**:
 
 The running version is shown in the dashboard's footer.
 
+## 1.2.0 — 2026-11-23 · box 1
+
+Truly remote: the box stays at home, and everything on its pages works from anywhere. See [docs/remote.md](docs/remote.md).
+
+**The remote dashboard**
+- **Cloud link** (`cloud_link`):
+  - the box keeps one MQTT connection open to HiveMQ Cloud, over TLS checked against `trusted_roots.h`
+  - it publishes its readings (retained) and answers requests: the same JSON, and the same checked changes, as its web server
+  - its last will tells the pages when it goes offline
+- **The remote pages** (`docs/remote/`, GitHub Pages):
+  - made by `tools/build_remote.py` from the box's own pages, so they never drift apart
+  - `remote.js` answers the pages' `fetch()` calls over MQTT
+  - logs travel in 3 KB pieces, and only what's new since last time
+- **A PIN for Under the hood, remotely.**
+  - The box checks it. Any number of tries, but after a wrong PIN every PIN waits 5 s.
+  - No PIN set = no remote hood. At home, the hood still needs no PIN.
+
+**Firmware updates over the internet** (`ota`)
+- Push a `v…` tag: a GitHub Action builds the release firmware and attaches `firmware.bin` to a release.
+- Under the hood → **Firmware** shows the newest release and installs it.
+  - The box downloads it into its spare slot and checks its SHA-256 before switching.
+  - The heater is held off while it downloads.
+- **Rollback.** New firmware runs on trial: it must run 2 minutes and reach the cloud, or the box goes back to the old firmware by itself. A phone message says how it went.
+
+**Secrets**
+- Secrets moved out of the firmware image (`secret_store`).
+  - A USB build copies `secrets.h` into the box's flash.
+  - The `release` build never includes it, so the public `firmware.bin` holds no passwords.
+- One certificate bundle, `trusted_roots.h`, for ntfy, HiveMQ and GitHub (was `ntfy_roots.h`).
+
+**Tools**
+- `tools/remote_test/`: a local MQTT broker and a pretend box, to try the remote pages without the real box.
+- The dashboard mock acts out an update, and its log grows while it runs.
+
 ## 1.1.0 — 2026-11-23 · box 1
 
 Changes from what batch 1 showed: phase 1 drips a lot, and with the fan capped at 60 % the air stayed damp.

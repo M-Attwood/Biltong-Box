@@ -1,0 +1,11 @@
+{
+  "name": "droog-remote-test",
+  "private": true,
+  "description": "A local MQTT broker and a pretend box, to try docs/remote/ without the real box or HiveMQ",
+  "scripts": { "start": "node broker_and_box.js" },
+  "dependencies": {
+    "aedes": "1.2.0",
+    "mqtt": "5.10.1",
+    "ws": "8.23.0"
+  }
+}

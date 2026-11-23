@@ -22,7 +22,8 @@ The box serves two pages on the home network at `http://biltong.local`, or at it
 - **Controls:** AUTO / MANUAL, heater and fan sliders, the door switch.
 - **Live internals:** every subsystem's state, refreshed every 2 s.
 - **Settings:** 24 numbers, each range-checked on the box and saved to flash, with "reset all to defaults".
-- **Access:** there's no PIN, by choice; anyone on the home Wi-Fi can use the page. The safety layers can't be changed from it.
+- **Firmware (v1.2.0):** the newest GitHub release, and a button to install it (see [remote.md](remote.md)).
+- **Access:** at home there's no PIN, by choice; anyone on the home Wi-Fi can use the page. Remotely it needs the PIN. The safety layers can't be changed from either.
 
 ## Endpoints
 
@@ -35,6 +36,9 @@ The box serves two pages on the home network at `http://biltong.local`, or at it
 | GET | `/api/files` · `/log?file=` | the CSV logs, streamed from flash. File names are checked, so nothing but a plain `.csv` can be read |
 | POST | `/api/control` | `cmd` = auto · manual · heater · fan · door, plus `value` |
 | POST | `/api/set` · `/api/settings/reset` | change one setting / reset them all |
+| POST | `/api/ota` | `tag` = a GitHub release to install, e.g. `v1.2.1` |
+
+The same pages work from anywhere through the cloud link: see [remote.md](remote.md).
 
 ## How it stays safe to run alongside the drying
 

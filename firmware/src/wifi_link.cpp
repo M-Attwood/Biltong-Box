@@ -2,19 +2,10 @@
 
 #include "wifi_link.h"
 #include "config.h"
+#include "secret_store.h"   // the Wi-Fi name and password (v1.2.0: kept in flash)
 #include <WiFi.h>      // the ESP32's Wi-Fi driver, Arduino style
 #include <ESPmDNS.h>   // "multicast DNS": answers to biltong.local on the home network
 #include <time.h>      // the C time functions: time(), localtime_r(), strftime()
-
-// __has_include asks the compiler "does this file exist?". So the firmware still
-// builds without secrets.h (Wi-Fi just stays off) instead of stopping with an error.
-#if __has_include("secrets.h")
-#include "secrets.h"
-#endif
-#ifndef WIFI_SSID
-#define WIFI_SSID     ""
-#define WIFI_PASSWORD ""
-#endif
 
 namespace {
 // The clock counts seconds since 1 Jan 1970. Until the internet time arrives it
@@ -41,9 +32,9 @@ const char* signalText(int rssi) {
 }  // namespace
 
 void WifiLink::begin() {
-  if (WIFI_SSID[0] == '\0') {   // an empty name: no secrets.h
+  if (Secrets::wifiName()[0] == '\0') {   // no name: never flashed with secrets.h
     state_ = State::Off;
-    Serial.println("Wi-Fi: OFF - no include/secrets.h (the README shows its 3 lines)");
+    Serial.println("Wi-Fi: OFF - no Wi-Fi name: flash once over USB with include/secrets.h");
     return;
   }
 
@@ -57,8 +48,8 @@ void WifiLink::begin() {
 }
 
 void WifiLink::startAttempt() {
-  Serial.printf("Wi-Fi: connecting to \"%s\"...\n", WIFI_SSID);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);   // returns at once: the driver works in the background
+  Serial.printf("Wi-Fi: connecting to \"%s\"...\n", Secrets::wifiName());
+  WiFi.begin(Secrets::wifiName(), Secrets::wifiPassword());   // returns at once: the driver works in the background
   state_        = State::Connecting;
   stateSinceMs_ = millis();
 }
@@ -139,14 +130,14 @@ void WifiLink::onConnected() {
 void WifiLink::printStatus() {
   switch (state_) {
     case State::Off:
-      Serial.println("Wi-Fi: OFF - no include/secrets.h");
+      Serial.println("Wi-Fi: OFF - no Wi-Fi name: flash once over USB with include/secrets.h");
       return;
     case State::Connecting:
-      Serial.printf("Wi-Fi: connecting to \"%s\" (%u s so far)\n", WIFI_SSID,
+      Serial.printf("Wi-Fi: connecting to \"%s\" (%u s so far)\n", Secrets::wifiName(),
                     static_cast<unsigned>((millis() - stateSinceMs_) / 1000));
       return;
     case State::Waiting:
-      Serial.printf("Wi-Fi: waiting to try \"%s\" again (every %u s)\n", WIFI_SSID,
+      Serial.printf("Wi-Fi: waiting to try \"%s\" again (every %u s)\n", Secrets::wifiName(),
                     static_cast<unsigned>(retryMs_ / 1000));
       return;
     case State::Connected:
@@ -154,7 +145,7 @@ void WifiLink::printStatus() {
   }
 
   Serial.printf("Wi-Fi: connected to \"%s\" - IP %s, %s.local, signal %d dBm (%s)\n",
-                WIFI_SSID, WiFi.localIP().toString().c_str(), WIFI_HOSTNAME,
+                Secrets::wifiName(), WiFi.localIP().toString().c_str(), WIFI_HOSTNAME,
                 WiFi.RSSI(), signalText(WiFi.RSSI()));
   if (timeValid_) {
     const time_t t = time(nullptr);

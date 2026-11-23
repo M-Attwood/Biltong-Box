@@ -20,6 +20,7 @@ public:
   void begin();                                // open the storage area
   bool load(Batch::Snapshot& out);             // true if a valid saved batch was found
   void update(const Batch& batch);             // call every loop(); saves when needed
+  void saveNow(const Batch& batch) { save(batch.snapshot()); }   // before a planned restart (an update)
 
 private:
   void save(const Batch::Snapshot& s);

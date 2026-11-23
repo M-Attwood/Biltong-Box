@@ -7,11 +7,11 @@
   <img alt="C++" src="https://img.shields.io/badge/C%2B%2B-Arduino--ESP32-1E1A18?style=flat-square&logo=cplusplus">
   <img alt="PlatformIO" src="https://img.shields.io/badge/build-PlatformIO-C27F1F?style=flat-square&logo=platformio&logoColor=white">
   <img alt="FreeRTOS" src="https://img.shields.io/badge/RTOS-FreeRTOS-3A68A8?style=flat-square">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.1.0-4C7A38?style=flat-square">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.2.0-4C7A38?style=flat-square">
   <a href="LICENSING.md"><img alt="License: GPL v3 or commercial" src="https://img.shields.io/badge/license-GPL%20v3%20%7C%20commercial-675E58?style=flat-square"></a>
 </p>
 
-<h3 align="center">A smart biltong dryer, designed and built from scratch: embedded firmware, closed-loop climate control, a built-in scale that decides when the meat is done, phone alerts and a live web dashboard.</h3>
+<h3 align="center">A smart biltong dryer, designed and built from scratch: embedded firmware, closed-loop climate control, a built-in scale that decides when the meat is done, phone alerts, and a live dashboard that works from anywhere.</h3>
 
 ---
 
@@ -21,13 +21,13 @@ You hang the meat, pick wet, medium or dry, and hold the button. The box then:
 - runs a three-phase drying recipe, with a heater and fan controlled in closed loop;
 - weighs the meat continuously and finishes when the target weight loss is reached;
 - messages your phone along the way;
-- streams everything to a dashboard on your home Wi-Fi.
+- streams everything to a dashboard, at home or from anywhere, and takes firmware updates over the internet.
 
 | | |
 |---|---|
-| **8,600+ lines of C++** in 26 firmware modules | **3 FreeRTOS tasks** plus a 10 kHz timer interrupt |
+| **10,000+ lines of C++** in 29 firmware modules | **5 FreeRTOS tasks** plus a 10 kHz timer interrupt |
 | **2 control loops:** a PI loop for temperature, an adaptive controller for humidity | **5 independent safety layers** on the heater |
-| **24-bit load cell** with drift, jump and temperature correction | **TLS-secured** push notifications, and a web dashboard served by the box |
+| **24-bit load cell** with drift, jump and temperature correction | **TLS everywhere:** phone alerts, a remote dashboard over MQTT, and OTA updates with automatic rollback |
 | **3,200 lines of Python** tooling: model fitting, PI tuning, test analysis, a mock server | **First real batch** running on box 1 (v1.0.0) |
 
 ---
@@ -79,6 +79,17 @@ A second page shows every number the firmware is working with, and lets you driv
 
 ---
 
+## From anywhere: the remote dashboard
+
+The box keeps one TLS connection open to an **MQTT broker** (HiveMQ Cloud). A phone anywhere connects to the same broker, so the box is never opened to the internet. The remote pages are the box's own pages, copied out of the firmware, plus a small script that answers their requests over MQTT.
+
+- **Watch:** live readings, the charts, the logs. A retained message shows the last readings even while the box is offline, and its **last will** says when it went.
+- **Change:** Under the hood needs a **PIN**, which the box checks itself. After a wrong PIN, every PIN waits 5 s.
+- **Update:** push a version tag, and a GitHub Action builds the firmware and publishes it. The box downloads it into its spare flash slot, checks its SHA-256, and runs it **on trial**. If it crashes or can't get online, the bootloader rolls back by itself.
+- **No secrets in public firmware:** release builds never see `secrets.h`. A USB build stores the logins in the box's flash.
+
+How it works and how to set it up: [docs/remote.md](docs/remote.md).
+
 ## How it works
 
 ### System
@@ -99,9 +110,11 @@ flowchart LR
   MCU -- "Wi-Fi" --> NET(("home network"))
   NET --> WEB["browser: biltong.local"]
   NET -- "HTTPS" --> NTFY["ntfy.sh → phone"]
+  NET -- "MQTT over TLS" --> MQ(("HiveMQ Cloud")) --> REM["phone anywhere:<br/>remote dashboard"]
+  NET -- "HTTPS" --> GHR["GitHub releases:<br/>OTA firmware"]
 ```
 
-### Firmware: a loop that never blocks, plus three helpers
+### Firmware: a loop that never blocks, plus helpers
 
 ```mermaid
 flowchart TB
@@ -112,11 +125,16 @@ flowchart TB
   subgraph C0["Core 0 · FreeRTOS tasks"]
     WEB["web task<br/>HTTP server · JSON · CSV streaming"]
     NT["ntfy task<br/>TLS · retries with back-off"]
+    CL["cloud task + esp-mqtt<br/>TLS · requests · log pieces"]
+    OTA["update task<br/>download · SHA-256 check"]
   end
   ISR["hardware timer ISR · 10 kHz<br/>fan tach sampling"] --> IN
   REC -- "snapshot under a mutex" --> WEB
   WEB -- "commands via a queue" --> IN
   REC -- "messages via a queue" --> NT
+  REC -- "snapshot under a mutex" --> CL
+  CL -- "commands via a queue" --> IN
+  OTA -- "busy: heater held off" --> OUT
   WDT["task watchdog · 5 s"] -.- C1
 ```
 
@@ -292,9 +310,12 @@ The logging, the downloads and the PC analysis tools are built. Using past batch
 firmware/         PlatformIO project: the ESP32 firmware
   src/ include/   one module per part or feature: sensors, fan, heater, scale, batch,
                   climate control, progress, logging, Wi-Fi, notifications, web server
-  tools/          Python: log fetch, model fit, PI tuning, test analysis, dashboard mock
+  tools/          Python: log fetch, model fit, PI tuning, test analysis, dashboard mock,
+                  the remote pages' builder; remote_test/: a local broker and pretend box
 design/           schematic, build guide, calculations, drawings
 docs/             deep dives and images
+  remote/         the remote dashboard (GitHub Pages), made from the box's own pages
+.github/          the release workflow: tag -> firmware.bin on a GitHub release
 marketing/        the Droog product page and brochure
 test_logs/        real test data, plots and summaries
 PLAN.md           the original plan and drying recipe
@@ -310,23 +331,29 @@ LICENSE           GNU GPL v3   ·   LICENSING.md: the dual licence (GPL v3 or co
 - [Testing](docs/testing.md)
 - [Hardware](docs/hardware.md)
 - [Dashboard](docs/dashboard.md)
+- [Remote access and OTA updates](docs/remote.md)
 
 ## Build it
 
 ```bash
 git clone https://github.com/M-Attwood/Biltong-Box.git
 cd Biltong-Box/firmware
-pio run -t upload        # build and flash (PlatformIO)
+pio run -t upload        # build and flash over USB (PlatformIO)
+pio run -e release       # the firmware for GitHub releases: no secrets inside
 pio device monitor       # the Serial console: the boot banner lists the keys
 ```
 
-For Wi-Fi and phone alerts, create `firmware/include/secrets.h` yourself. It's ignored by git; without it the box works offline.
+For Wi-Fi, phone alerts and remote access, create `firmware/include/secrets.h` yourself. It's ignored by git; without it the box works offline. A USB build copies it into the box's flash, so release firmware (built without it) keeps working.
 
 ```cpp
 #pragma once
 #define WIFI_SSID     "your-network"          // 2.4 GHz
 #define WIFI_PASSWORD "your-password"
 #define NTFY_TOPIC    "a-long-random-topic"   // subscribe to it in the ntfy app
+#define MQTT_HOST     "abc123.s1.eu.hivemq.cloud"   // remote access: docs/remote.md
+#define MQTT_USER     "the box's user name"
+#define MQTT_PASS     "the box's password"
+#define HOOD_PIN      "your PIN"              // Under the hood, remotely
 ```
 
 ## Versions
@@ -337,6 +364,7 @@ For Wi-Fi and phone alerts, create `firmware/include/secrets.h` yourself. It's i
 |---|---|
 | **1.0.0** | Box 1, the first real batch |
 | **1.1.0** | No fixed fan ceiling, an adaptive humidity controller, the Under the hood page with live settings |
+| **1.2.0** | Truly remote: the dashboard from anywhere over MQTT, a PIN for Under the hood, OTA updates from GitHub with rollback |
 | **2.0.0** | The next box, built on what box 1 taught (below) |
 
 See [CHANGELOG.md](CHANGELOG.md) for the details.
