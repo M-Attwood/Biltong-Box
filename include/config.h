@@ -207,7 +207,7 @@ constexpr uint32_t DISPLAY_RETURN_MS   = 30000;   // back to the main screen 30 
 
 // --- Wi-Fi (step 13) ---
 // The Wi-Fi name and password are NOT here: they go in include/secrets.h,
-// which git ignores (copy secrets.example.h).
+// which git ignores (the README shows its 3 lines).
 constexpr const char* WIFI_HOSTNAME           = "biltong";       // -> biltong.local
 constexpr uint32_t    WIFI_CONNECT_TIMEOUT_MS = 20000;           // one try gets this long
 constexpr uint32_t    WIFI_RETRY_MIN_MS       = 5000;            // the first wait after a failed try...

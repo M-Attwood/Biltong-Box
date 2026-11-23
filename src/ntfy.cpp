@@ -37,7 +37,7 @@ const char* resultText(int code) {
 
 void Ntfy::begin() {
   if (NTFY_TOPIC[0] == '\0') {
-    Serial.println("Phone: OFF - add NTFY_TOPIC to include/secrets.h (see secrets.example.h)");
+    Serial.println("Phone: OFF - add #define NTFY_TOPIC to include/secrets.h");
     return;
   }
 

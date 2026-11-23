@@ -43,7 +43,7 @@ const char* signalText(int rssi) {
 void WifiLink::begin() {
   if (WIFI_SSID[0] == '\0') {   // an empty name: no secrets.h
     state_ = State::Off;
-    Serial.println("Wi-Fi: OFF - no include/secrets.h (copy secrets.example.h and fill it in)");
+    Serial.println("Wi-Fi: OFF - no include/secrets.h (the README shows its 3 lines)");
     return;
   }
 

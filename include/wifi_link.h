@@ -10,8 +10,8 @@
 //   WAITING     a pause before the next try: 5 s, then 10, 20 ... up to 5 min
 //   CONNECTED   has an IP address; biltong.local and the clock are running
 //
-// The Wi-Fi name and password live in include/secrets.h, which YOU create (copy
-// secrets.example.h and fill it in). .gitignore keeps it out of git, so the
+// The Wi-Fi name and password live in include/secrets.h, which YOU create (the
+// README shows its 3 lines). .gitignore keeps it out of git, so the
 // password never ends up in the project's history.
 
 #pragma once
