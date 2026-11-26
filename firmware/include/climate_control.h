@@ -29,14 +29,16 @@
 //             2. the heater is flat out and the air below its aim -> LESS air
 //                (heat first). Checked: if the next look finds it damper than
 //                before that step, it's undone and heat-first rests 30 min.
+//                Not in Drying 1: the meat is wettest and dripping, the damp
+//                comes from inside the box, and air is what carries it out.
 //             3. otherwise -> more air (the step doubles while it keeps climbing)
 //   too dry   1. take back a warm shift  2. less air, and a DRY CAP until the
 //             humidity is back over the band's middle (fast dry air case-hardens)
 //             3. the fan at its minimum -> aim 0.5 C cooler (down to -2 C)
 //   in band   hold; a shift drifts back towards 0 from the safe side
-// In a model of the box over 8 rooms, this reached 45 % lost ~20 h sooner than
-// batch 1's firmware on average (85 h vs 105 h), and cut the time the air spent
-// too dry in dry rooms by about a third.
+// In a model of the box (5 rooms x 2 fans, with the drip puddle), this reached
+// 45 % lost ~15 h sooner than batch 1's firmware on average, and cut the time
+// the air spent too dry in dry rooms by about a third.
 
 #pragma once
 #include <Arduino.h>
@@ -91,8 +93,8 @@ public:
 private:
   void runDrying(Batch::Phase phase, const ClimateSensor& climate, bool heaterAllowed);
   void runHeaterPi(bool heaterAllowed);
-  void runFan(const PhaseTargets& t, bool aimIsFloor);
-  void decideFan(const PhaseTargets& t, float rh, float tempC, float heaterAvg);
+  void runFan(const PhaseTargets& t, bool drying1);
+  void decideFan(const PhaseTargets& t, float rh, float tempC, float heaterAvg, bool drying1);
   uint8_t fanCeiling(const PhaseTargets& t) const;
   void checkWarnings(const PhaseTargets& t, bool aimIsFloor);
   void clearWarnings();

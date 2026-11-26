@@ -94,8 +94,9 @@ void ClimateControl::runDrying(Phase phase, const ClimateSensor& climate, bool h
   }
 
   runHeaterPi(heaterAllowed);
-  // Drying 1's aim is only a FLOOR: it heats a cold room up to it, and a warmer
-  // room is fine - so it never warns "too warm".
+  // Drying 1 is special twice over: its aim is only a FLOOR (it heats a cold
+  // room up to it, and a warmer room is fine - so it never warns "too warm"),
+  // and the meat is at its wettest and dripping, so air comes first (decideFan).
   runFan(*t, phase == Phase::Drying1);         // *t = "the struct t points to"
 }
 
@@ -137,7 +138,7 @@ void ClimateControl::runHeaterPi(bool heaterAllowed) {
 }
 
 // Every live.fanPeriodS (2 min): one decision on that period's averages.
-void ClimateControl::runFan(const PhaseTargets& t, bool aimIsFloor) {
+void ClimateControl::runFan(const PhaseTargets& t, bool drying1) {
   const uint16_t samples = static_cast<uint16_t>(max(10L, lroundf(live.fanPeriodS * 1000.0f / CONTROL_SAMPLE_MS)));
   if (rhAvg_.count() >= samples) {
     const float rh    = rhAvg_.mean();
@@ -150,14 +151,14 @@ void ClimateControl::runFan(const PhaseTargets& t, bool aimIsFloor) {
     lastAvgRh_   = rh;
     lastPeriodC_ = tempC;
 
-    decideFan(t, rh, tempC, heaterAvg_);
+    decideFan(t, rh, tempC, heaterAvg_, drying1);
 
     if (debug_) {
       Serial.printf("Fan: avg %.1f %%RH (band %.0f-%.0f, trend %+.1f), %.2f C, heater avg %.0f %% -> %s -> fan %u %%, shift %+.1f C%s%s\n",
                     rh, t.rhLow, t.rhHigh, trendRh_, tempC, heaterAvg_, fanWhy_, dryFanPct_, shiftC_,
                     heatCapOn_ ? " (heat cap)" : "", dryCapOn_ ? " (dry cap)" : "");
     }
-    checkWarnings(t, aimIsFloor);
+    checkWarnings(t, drying1);
   }
 
   // Keep the fan inside the phase's range and under its caps (e.g. after
@@ -176,7 +177,7 @@ uint8_t ClimateControl::fanCeiling(const PhaseTargets& t) const {
 
 // The humidity decision - see climate_control.h for the rules in words.
 // ONE action per decision: the box needs a couple of minutes to show what it did.
-void ClimateControl::decideFan(const PhaseTargets& t, float rh, float tempC, float heaterAvg) {
+void ClimateControl::decideFan(const PhaseTargets& t, float rh, float tempC, float heaterAvg, bool drying1) {
   const int   smallest = lroundf(live.fanStepPct);
   const int   biggest  = lroundf(live.fanStepMaxPct);
   const float shiftMax = live.aimShiftMaxC;
@@ -191,6 +192,13 @@ void ClimateControl::decideFan(const PhaseTargets& t, float rh, float tempC, flo
   const bool heats = !isnan(aimC_);
   flatOut_ = heats && heaterAvg >= HEATER_FLAT_OUT_PCT && tempC < aimC_ - FLAT_OUT_BELOW_C;
   spare_   = heats && heaterAvg <  HEATER_SPARE_PCT    && tempC > aimC_ - AT_AIM_C;
+
+  // Heat first (less air while the heater is flat out) assumes the damp comes
+  // from the ROOM's air, so more air only cools the box. Not in Drying 1: the
+  // meat is at its wettest and dripping, the damp comes from INSIDE the box,
+  // and air is what carries it out. (Simulated with a drip puddle: in a cool,
+  // humid room heat-first left Drying 1 at 76 % RH; air first, 70 %.)
+  const bool heatFirst = flatOut_ && !drying1;
 
   if (heatWait_ > 0) heatWait_--;
   if (heatRest_ > 0) heatRest_--;
@@ -224,7 +232,7 @@ void ClimateControl::decideFan(const PhaseTargets& t, float rh, float tempC, flo
     } else if (spare_ && shiftC_ < shiftMax) {
       shiftC_ = min(shiftC_ + AIM_SHIFT_STEP_C, shiftMax);  // 1. warmer air holds more water
       fanWhy_ = "too damp, heater has room: aim warmer";
-    } else if (flatOut_ && heatRest_ == 0 && heatWait_ == 0 && dryFanPct_ > t.fanMinPct) {
+    } else if (heatFirst && heatRest_ == 0 && heatWait_ == 0 && dryFanPct_ > t.fanMinPct) {
       next       -= smallest;                                 // 2. heat first: less air
       move        = -1;
       heatCapOn_  = true;
@@ -232,7 +240,7 @@ void ClimateControl::decideFan(const PhaseTargets& t, float rh, float tempC, flo
       heatWait_   = HEAT_FIRST_WAIT;
       heatRefRh_  = rh;
       fanWhy_ = "too damp, but the heater is flat out: less air (heat first)";
-    } else if (!flatOut_ && dryFanPct_ < fanCeiling(t)) {
+    } else if (!heatFirst && dryFanPct_ < fanCeiling(t)) {
       // 3. more air. Still climbing after a step up? That step wasn't enough,
       // so the next one doubles (2 -> 4 -> 8 -> 16 %).
       upStep_ = (lastMove_ > 0 && rising) ? min(upStep_ * 2, biggest) : smallest;

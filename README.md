@@ -133,9 +133,9 @@ flowchart TB
   - **Anti-windup**, and no heater time limits since v1.2.0: in batch 1 they held the heater at 60 % for most of Drying 2.
   - AUTO ↔ MANUAL switching and live retuning are **bumpless**.
 - **Humidity, decided with the heater (v1.2.0).** Warm air holds more water, and more air also carries heat out. So every 2 minutes **one** move:
-  - **too damp:** aim warmer if the heater has room; **less** air if it's flat out (the fan was only cooling the box: checked, and undone if it made things damper); otherwise more air.
+  - **too damp:** aim warmer if the heater has room; **less** air if it's flat out (the fan was only cooling the box: checked, and undone if it made things damper), except in Drying 1, where the meat is dripping and air comes first; otherwise more air.
   - **too dry:** less air with a **dry cap** (fast, dry air case-hardens), then aim cooler.
-- **Designed from data, tested before the box:** batch 1's log, and a model of the box that reproduces batch 1's weight to 4.5 g rms ([details](docs/control-system.md#tested-before-the-box)). Over 8 room/fan cases it reaches 45 % lost **~20 h sooner** than batch 1's firmware.
+- **Designed from data, tested before the box:** batch 1's log, and a model of the box that reproduces batch 1's weight to 4.5 g rms ([details](docs/control-system.md#tested-before-the-box)). Over 10 room/fan cases it reaches 45 % lost **~16 h sooner** than batch 1's firmware. In batch 1's own weather, rebuilt from its log, it would have ended Drying 2 ~10 h sooner.
 - **A drying-curve forecast** (`floor + A·e^(−t/τ)`, fitted hourly) gives "done around", and says early when the target is out of reach in this air.
 - **Out-of-reach detection:** warnings such as "heater at its limit, air still too cold" are raised with time hysteresis, so a slow batch always has a stated reason.
 

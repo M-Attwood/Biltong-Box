@@ -66,10 +66,25 @@ So once every 2 minutes the controller makes **one** move, with the heater in mi
 | Humidity | In this order |
 |---|---|
 | **too damp** | 1. **the heater has room to spare** → aim 0.5 °C warmer (up to +2 °C) |
-| | 2. **the heater is flat out** (2-min average ≥ 95 %) and the air is below its aim → **less air** ("heat first"), and a *heat cap* stops the fan climbing back until the heater has room again. **Checked:** if the next look finds it damper than before the step, the step is undone and heat-first rests 30 min. |
+| | 2. **the heater is flat out** (2-min average ≥ 95 %) and the air is below its aim → **less air** ("heat first"), and a *heat cap* stops the fan climbing back until the heater has room again. **Checked:** if the next look finds it damper than before the step, the step is undone and heat-first rests 30 min. **Not in Drying 1:** the meat is at its wettest and dripping, so the damp comes from *inside* the box and air is what carries it out. |
 | | 3. otherwise → **more air**; while it keeps climbing the step doubles (2 → 4 → 8 → 16 %) |
 | **too dry** | 1. take back any warm shift  2. **less air**, and a **dry cap** until the humidity is back over the band's middle (fast, dry air is what case-hardens)  3. at the minimum fan → aim 0.5 °C **cooler** (down to −2 °C) |
 | **in the band** | hold; a shift drifts back to 0 from the safe side |
+
+## Where the damp comes from
+
+Heat first is right when the damp comes from the **room's** air: then more air brings in more of it and carries heat out. It's wrong when the damp comes from **inside**, where air is what carries it out:
+- the wet meat;
+- the drip puddle on the floor.
+
+Batch 1 shows both:
+- **Drying 1:** the meat's loss fell from 27 to 8 g/h, yet the air held ~17 g/m³ and climbed to 78 %.
+- **Late in the batch:** the fan went from 50 % to 22 % and back with no change in the air's water.
+
+So:
+- **Drying 1 is air first.** There's no heat-first step, and more air even if the heater is flat out.
+- **After that, heat first applies.**
+- **A cleverer idea was tried and dropped:** try a fan step, look, keep going the way that helped. In the model, the room's daily drift in humidity was as big as one fan step's effect, and the box's warmth takes 30–40 min to show, so it kept misreading. It was 5–9 h *worse* with a strong fan.
 
 ## Tested before the box
 
@@ -77,22 +92,47 @@ So once every 2 minutes the controller makes **one** move, with the heater in mi
 
 `firmware/tools/climate_sim.py` runs whole batches on a model of the box:
 - **Heat:** pads, air and heavy parts, calibrated on the quick test and batch 1.
-- **Water:** the box air's water budget.
+- **Water:** the box air's water budget, and the drips: they pool on the floor and evaporate back into the air (or leave through a drain hole).
 - **Meat:** a surface limit early and an inside limit later. Fed batch 1's real air, it reproduces batch 1's weight to **4.5 g rms** over 88 h.
 
 The fan's real airflow isn't known, so every room runs with a *weak* and a *strong* fan. Each controller is a line-for-line copy of the firmware's.
 
-| Controller | Hours to 45 % lost, averaged over 4 rooms × 2 fans |
+| Controller | Hours to 45 % lost, averaged over 5 rooms × 2 fans |
 |---|---|
-| v1.0 (batch 1) | 104.5 |
-| v1.1: no fan ceilings | 101.7 |
-| heater time limits removed | 93.7 |
-| **v1.2** | **84.8** |
+| v1.0 (batch 1) | 111.7 |
+| heater time limits removed | 103.1 |
+| **v1.2** | **95.8** |
+
+(A room that never reaches 45 % in 120 h counts as 140 h. The cool, humid room, ~78 % at 18 °C, never does with any controller.)
 
 - **The trial-and-error alternative** ("perturb and observe" fan) did no better on average and was worse in the batch-1 room.
 - **Drying 1 with no heat** was slower in cooler rooms, so the 23 °C floor stays.
 - **Robust:** halving or doubling the uncertain physics (water buffering, heavy parts, pad lag) barely changes the results, and nothing oscillates.
 - **In dry rooms the cool shift cut the time below the band** (case-hardening risk) by a third or more.
+
+## Batch 1 again, with v1.2
+
+<p align="center"><img src="images/batch1_replay.png" alt="Batch 1 real, the model with v1.0, and the model with v1.2, in batch 1's own weather" width="100%"></p>
+
+**Rebuilding the weather.** `climate_sim.py --batch1` rebuilds batch 1's **own weather** from its log, by running the box model backwards. That gives the room temperature (22–27 °C) and the water in its air (12–19 g/m³) hour by hour.
+
+**The check.** With batch 1's firmware, the model then reproduces the real batch to within 0.2 °C, 0.6 % RH and 0.3 points of % lost. It ends Drying 2 at 70 h; the real batch did at 71 h.
+
+**What v1.2 would have done in the same weather:**
+
+| | batch 1 (real) | v1.2 (model) |
+|---|---|---|
+| Drying 2 ends | 71 h | **60–61 h** |
+| lost when the strip came off (88.7 h) | 44.6 % | **46.6 %** |
+| 45 % (WET) reached | ~95 h | **~75 h** |
+| 48 % reached | never | ~101–104 h |
+| 52 % (MEDIUM) | not in this weather | not in this weather |
+| Drying 2's air | 26.2 °C, 60.7 % | 28.0 °C, 57.5 % |
+| heater energy | ~4 kWh | ~8 kWh |
+
+Even v1.2 can't reach 52 % in that weather with a 60 W heater: the room air holds too much water. Its GOAL_HIGH notice would have said so at ~56 h. Left alone, the stall rule would finish at ~117–124 h at ~49 %. MEDIUM in that weather needs drier air or a warmer box (hardware). Or choose WET, which v1.2 reaches at ~3.1 days.
+
+A drain hole changes these numbers by under an hour in the model, but the model's puddle is only the ~60 g its weight fit could see. A bigger real puddle would matter more.
 
 ## Warnings and notices
 

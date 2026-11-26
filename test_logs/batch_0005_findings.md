@@ -50,6 +50,12 @@ Made with `python tools/analyse_batch.py ../test_logs/batch_0005.csv --target 52
 
 All of the firmware items below are in v1.2.0 (see [CHANGELOG](../CHANGELOG.md)).
 
+**Replayed with v1.2.0** (batch 1's weather rebuilt from this log; [control system](../docs/control-system.md#batch-1-again-with-v12)):
+- Drying 2 would have ended at ~60 h instead of 71 h.
+- It would have been at ~46.6 % lost when the strip came off, instead of 44.6 %.
+- It would have reached 45 % at ~75 h.
+- 52 % is still out of reach in that weather.
+
 ## Where to improve
 
 **Firmware**

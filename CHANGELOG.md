@@ -14,9 +14,14 @@ Rebuilt from batch 1's log ([findings](test_logs/batch_0005_findings.md)), and t
 **Heating and humidity**
 - **No heater time limits.** In batch 1 they held the heater at 60 % for most of Drying 2, with the air 1–2.5 °C under its aim for 37 % of the batch. The 35 °C ceiling, the interlocks and the watchdog remain.
 - **Heat and air decided together.** Every 2 min, one move, with the heater in mind:
-  - too damp: aim up to 2 °C warmer while the heater has room; **less** air when it's flat out (more only cooled the box: checked, and undone if it made it damper); otherwise more air
+  - too damp: aim up to 2 °C warmer while the heater has room; **less** air when it's flat out (more only cooled the box: checked, and undone if it made it damper), except in Drying 1, where the meat is wettest and dripping, so the damp is inside and air comes first; otherwise more air
   - too dry: less air with a dry cap, then aim up to 2 °C cooler
-- **Simulated before the box** (`tools/climate_sim.py`, a model that reproduces batch 1's weight to 4.5 g rms): 45 % lost about 20 h sooner than batch 1's firmware, averaged over 8 room and fan cases. Stable when the uncertain physics are halved or doubled.
+- **Simulated before the box** (`tools/climate_sim.py`).
+  - The model reproduces batch 1's weight to 4.5 g rms and includes the drip puddle.
+  - 45 % lost is reached ~16 h sooner than batch 1's firmware, averaged over 10 room and fan cases. It stays stable when the uncertain physics are halved or doubled.
+- **Batch 1's own weather, replayed** (rebuilt from its log; the model reproduces the real batch to 0.2 °C and 0.6 % RH):
+  - Drying 2 ends ~10 h sooner, and the meat is 2 points further on (46.6 % vs 44.6 %) when the strip came off.
+  - 52 % is still out of reach in that weather.
 - **Drying 1's 23 °C is a floor:** it heats only a colder room and never warns "too warm".
 
 **Weight**

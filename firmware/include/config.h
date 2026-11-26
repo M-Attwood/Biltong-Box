@@ -92,7 +92,8 @@ constexpr uint8_t  HEATER_PI_SAMPLES  = 10;             // one PI step per 10 sa
 // the air's aim (warmer air holds more water) - with the heater in mind:
 //   too damp  1. heater has room to spare -> aim 0.5 C warmer
 //             2. heater flat out, air below its aim -> LESS air (heat first),
-//                checked: damper after the step -> undone, heat first rests
+//                checked: damper after the step -> undone, heat first rests.
+//                Not in Drying 1 (wettest, dripping: the damp is inside)
 //             3. otherwise -> more air (doubling while it keeps climbing)
 //   too dry   1. take back a warm shift  2. less air + a DRY CAP  3. aim cooler
 //   in band   hold; a shift drifts back to 0 from the safe side
