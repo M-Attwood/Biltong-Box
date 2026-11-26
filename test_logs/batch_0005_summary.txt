@@ -1,0 +1,17 @@
+batch_0005.csv: 89.3 h, 5361 rows. Start weight 1545 g; target 52 % = 742 g.
+Ended DONE at 54.2 % lost (as the box counted it).
+End-of-batch zero check: the empty rack read +13.7 g, so the scale had drifted that much.
+Weight step at 88.69 h: 856 -> 704 g (-152 g, meat taken off?). The meat on the rack had lost 44.6 % just before.
+Loss of the meat still on the rack, counting steps as removals and the zero drift: 45.6 %.
+
+Phase        hours  air C (aim)   in +-0.5  RH % (band)    in band  fan %    heater %  rate g/h
+DRYING 1      12.0   24.5 (23.0)      0 %   76.2 (50-60)      0 %    59/60        0       9.6
+DRYING 2      59.1   26.2 (27.5)     29 %   60.6 (40-50)      0 %    50/50       62       8.3
+FINISHING     18.2   25.1 (25.0)     90 %   60.9 (45-55)      0 %    40/40       33       4.4
+
+Warnings, share of the batch: RH_HIGH 96 %, TEMP_HIGH 6 %, TEMP_LOW 37 %, WEIGHT_JUMP 2 %, WEIGHT_POOR 0 %
+
+Drying fit (14-89 h): weight heads for 783 g = 49.3 % lost, time constant 35 h (fits to +-3.3 g).
+  The target (742 g) is BELOW that limit: in this air the batch would never have reached 52 %. Drier air (or a lower target) is needed.
+
+Heater energy: 2.56 kWh (60 W pads; the fan adds well under 0.5 kWh).

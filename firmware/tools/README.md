@@ -9,6 +9,7 @@ They use two Pythons on your PC:
 | `analyse_test.py` | your normal `python` (numpy, scipy, matplotlib) | Fits the model, recommends gains, or scores a check test |
 | `make_fake_test.py` | your normal `python` | Makes fake test logs from a known box, to try or test the analysis |
 | `biltong_model.py` | (shared code) | The heat model and an exact copy of the firmware PI |
+| `analyse_batch.py` | your normal `python` | A finished batch's log: chart, per-phase numbers, the drying fit (where the weight is heading), weight steps, energy. `python tools/analyse_batch.py ../test_logs/batch_0005.csv --target 52` |
 
 ## The full loop
 
