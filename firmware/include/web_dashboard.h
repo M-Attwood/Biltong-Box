@@ -53,16 +53,17 @@ struct DashState {
   const char*  mode        = "AUTO";
 
   float tempC = NAN, rh = NAN;                      // NAN = no reading
-  float aimC  = NAN, rhLow = NAN, rhHigh = NAN;     // NAN = not drying
+  float aimC  = NAN, rhLow = NAN, rhHigh = NAN;     // NAN = not drying (aimC: no heat either)
+  float aimShiftC = 0;                              // v1.2.0: the warm (+) / cool (-) shift in aimC
 
   uint8_t     heaterPct      = 0;                   // what it's really doing
-  uint8_t     heaterLimitPct = 100;                 // its time limits right now
   bool        heaterBlocked  = false;               // wants heat, an interlock says no
   const char* heaterBlock    = nullptr;             // why (nullptr = not blocked)
   uint8_t     fanPct         = 0;
   uint16_t    fanRpm         = 0;
 
   float startG = NAN, nowG = NAN, lossPct = NAN, integrityPts = NAN;
+  float plateauPct = NAN, plateauTauH = NAN, etaTargetH = NAN;   // v1.2.0: the drying-curve forecast
   char  grade    = '-';
   bool  byWeight = false;
 
@@ -77,22 +78,26 @@ struct TechState {
   const char* sensor     = "STARTING";
   float avgTempC = NAN, piError = NAN, piP = NAN, piI = NAN, piOut = NAN, piCeiling = NAN, piKp = NAN, piTiS = NAN;
   // Heater
-  uint8_t heaterAsked = 0, heaterEffective = 0;
+  uint8_t heaterAsked = 0;
   bool    heaterPinOn = false;
-  float   topUsedS = 0, topMaxS = 0, highUsedS = 0, highMaxS = 0;
-  bool    topHeld = false, highHeld = false;
+  float   heaterAvg = NAN;                          // the PI's 2-min average (what the fan sees)
+  bool    flatOut = false, spare = false;          // flat out below the aim / room to spare at it
+  float   baseAimC = NAN;                          // the recipe's aim, before the shift
   // Fan and its humidity controller
   uint16_t    fanRawRpm = 0;
   bool        fanStalled = false;
   float       avgRh = NAN, rhTrend = NAN;
-  uint8_t     fanUpStep = 0, fanDownStep = 0, dryCapPct = 100, fanMin = 0, fanMax = 100;
-  bool        dryCapOn = false;
+  uint8_t     fanUpStep = 0, fanDownStep = 0, dryCapPct = 100, heatCapPct = 100, fanMin = 0, fanMax = 100;
+  bool        dryCapOn = false, heatCapOn = false;
+  float       waterGm3 = NAN;                      // water in the box air, g per m3
   const char* fanDecision = "";
   // Scale and weighing
   const char* scaleStatus = "STARTING";
   bool    scaleCalibrated = false;
   int32_t scaleRaw = 0, scaleZero = 0;
   float   gramsPerCount = 0, startTempC = NAN;
+  float   lossPerDay = NAN;                        // v1.2.0: points lost in the last 24 h
+  bool    goalHigh = false;
   // Batch and the two-press start
   float       phaseHours = 0;
   const char* startStep   = "-";

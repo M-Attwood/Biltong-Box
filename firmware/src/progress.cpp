@@ -16,6 +16,7 @@ constexpr uint8_t  JUMP_INDEX      = 6;   // WARN_WEIGHT_JUMP = bit 6
 constexpr uint8_t  POOR_INDEX      = 7;   // WARN_WEIGHT_POOR = bit 7
 constexpr uint8_t  SCALE_DRIFT_INDEX = 8; // WARN_SCALE_DRIFT = bit 8
 constexpr uint8_t  SLOW_INDEX      = 9;   // WARN_SLOW_DRYING = bit 9
+constexpr uint8_t  GOAL_HIGH_INDEX = 10;  // WARN_GOAL_HIGH = bit 10
 
 // This phase's weight-loss goal, in % of the start weight.
 // NAN = this phase isn't ended by weight (Drying 1 is ended by time).
@@ -26,6 +27,60 @@ float phaseGoalPct(Phase phase, Profile profile) {
     case Phase::Finishing: return target;
     default:               return NAN;
   }
+}
+
+// The drying curve: W = floor + amp x exp(-(t - t0) / tau), t in hours.
+struct CurveFit {
+  bool  ok = false;
+  float floorG = NAN, ampG = NAN, tauH = NAN;
+};
+
+// For a FIXED tau, the curve is a straight line in x = exp(-(t - t0) / tau):
+// W = floor + amp x. So try 40 time constants, fit each line by least squares
+// (the same sums as a spreadsheet's trend line), and keep the closest fit.
+// A tau at either end of the range means there's no real curve yet.
+CurveFit fitCurve(const float* w, const uint32_t* tMs, uint8_t n, float startG) {
+  CurveFit best;
+  if (n < PLATEAU_MIN_H) return best;
+  constexpr uint8_t TAUS = 40;
+  constexpr float   TAU_MIN_H = 6.0f, TAU_MAX_H = 240.0f;
+  float bestSse = INFINITY;
+  for (uint8_t k = 0; k < TAUS; k++) {
+    // Evenly spaced on a log scale: 6, 6.6, 7.4 ... 240 h.
+    const float tau = TAU_MIN_H * powf(TAU_MAX_H / TAU_MIN_H, k / (TAUS - 1.0f));
+    float sx = 0, sy = 0, sxx = 0, sxy = 0;
+    for (uint8_t i = 0; i < n; i++) {
+      const float x = expf(-((tMs[i] - tMs[0]) / static_cast<float>(HOUR_MS)) / tau);
+      sx += x; sy += w[i]; sxx += x * x; sxy += x * w[i];
+    }
+    const float denom = n * sxx - sx * sx;
+    if (denom <= 0.0f) continue;
+    const float amp   = (n * sxy - sx * sy) / denom;
+    const float floor = (sy - amp * sx) / n;
+    float sse = 0;
+    for (uint8_t i = 0; i < n; i++) {
+      const float x = expf(-((tMs[i] - tMs[0]) / static_cast<float>(HOUR_MS)) / tau);
+      const float r = w[i] - (floor + amp * x);
+      sse += r * r;
+    }
+    if (sse < bestSse) {
+      bestSse = sse;
+      best.floorG = floor; best.ampG = amp; best.tauH = tau;
+      best.ok = (k > 0 && k < TAUS - 1);   // at an end of the range: not a real curve
+    }
+  }
+  // Believable? Drying towards a floor (amp > 0), a floor above a fifth of
+  // the start and below the weight now, the points close to the curve - and
+  // the data covering most of a time constant. (A curve that's barely started
+  // to bend says little about where it ends: batch 1's first fits, at 40-48 h,
+  // said 62-76 % for a batch heading for ~49 %.)
+  const float rms   = sqrtf(bestSse / n);
+  const float spanH = (tMs[n - 1] - tMs[0]) / static_cast<float>(HOUR_MS);
+  if (!(best.ampG > 0.0f) || best.floorG < 0.2f * startG || best.floorG >= w[n - 1] || rms > 0.005f * startG
+      || best.tauH > PLATEAU_TAU_SPAN * spanH) {
+    best.ok = false;
+  }
+  return best;
 }
 
 // The median of n values: the middle one once they're in order. Works on a
@@ -101,6 +156,7 @@ uint16_t Progress::warnings() const {
   if (jumpAlert_)     w |= WARN_WEIGHT_JUMP;
   if (poor_.on())     w |= WARN_WEIGHT_POOR;
   if (slowDrying_)    w |= WARN_SLOW_DRYING;
+  if (goalHigh_)      w |= WARN_GOAL_HIGH;
   if (fabsf(endZeroG_) > END_ZERO_WARN_G) w |= WARN_SCALE_DRIFT;   // NAN (not checked): false
   return w;
 }
@@ -194,10 +250,14 @@ void Progress::onMinuteWeight(Batch& batch, float grams, uint32_t t) {
     if (pendingCount_ < WEIGHT_JUMP_CONFIRM_MIN) return;   // not yet: the decisions ignore it
 
     const float step = grams - lastAccepted_;
-    batch.weighTotals().jumpsSq += step * step;
-    jumpAlertUntil_ = t + WEIGHT_JUMP_ALERT_MS;
-    Serial.printf("WARNING: %s - %+.0f g in a minute, and it stayed. %s\n",
-                  WARN_NAME[JUMP_INDEX], step, WARN_TEXT[JUMP_INDEX]);
+    if (fabsf(step) >= MEAT_STEP_G) {
+      meatStep(batch, lastAccepted_, grams);   // meat taken off or hung on: not an error
+    } else {
+      batch.weighTotals().jumpsSq += step * step;
+      jumpAlertUntil_ = t + WEIGHT_JUMP_ALERT_MS;
+      Serial.printf("WARNING: %s - %+.0f g in a minute, and it stayed. %s\n",
+                    WARN_NAME[JUMP_INDEX], step, WARN_TEXT[JUMP_INDEX]);
+    }
     nMins_ = 0;                 // the old minutes are at the old level: start the trend afresh
     nextMin_ = 0;
     pendingCount_ = 0;
@@ -206,16 +266,17 @@ void Progress::onMinuteWeight(Batch& batch, float grams, uint32_t t) {
 
   // The trend: noise, drift, and the clamp. Then note the clamp's total
   // against this new minute (the newest slot is the one before nextMin_).
-  updateTrend(batch, start);
+  updateTrend(batch, batch.startWeightG());
   corr_[(nextMin_ + WEIGHT_TREND_MIN - 1) % WEIGHT_TREND_MIN] = batch.weighTotals().fallCorrG;
 
   // % lost from the decision value: the median of the accepted minutes, each
-  // with the clamp's correction added back.
+  // with the clamp's correction added back. (Read start again: a meat step
+  // above may have just changed it.)
   float corrected[WEIGHT_TREND_MIN];
   for (uint8_t i = 0; i < nMins_; i++) corrected[i] = mins_[i] + corr_[i];
   const float decision = median(corrected, nMins_);
-  lossPct_ = (start - decision) / start * 100.0f;
-  updateIntegrity(batch, start, tempDiffC(batch));
+  lossPct_ = (batch.startWeightG() - decision) / batch.startWeightG() * 100.0f;
+  updateIntegrity(batch, batch.startWeightG(), tempDiffC(batch));
 
   // Backup: integrity POOR for WEIGHT_POOR_ON_MS -> time rules (update() makes
   // byWeight_ false); GOOD or FAIR for WEIGHT_POOR_OFF_MS -> weight rules again.
@@ -346,6 +407,9 @@ void Progress::checkPhaseEnd(Batch& batch) {
     return;
   }
 
+  // The drying curve: a new point every hour (item 12).
+  hourlyCurve(batch, batch.batchMs());
+
   // Weight rules: the goal, held for 30 min - but never before the time floor.
   if (goalReached_.on()) {
     if (phaseMs >= floorMs) {
@@ -357,6 +421,16 @@ void Progress::checkPhaseEnd(Batch& batch) {
       Serial.printf("Progress: goal reached, but %s runs at least %.0f h (time floor) - %.1f h to go\n",
                     Batch::phaseName(phase), floorMs / 3600000.0, (floorMs - phaseMs) / 3600000.0);
     }
+  }
+
+  // Out of reach in this air, and drying has stalled: finish here rather than
+  // run for days. (Never on the forecast alone - the last 24 h must agree.)
+  if (!goalReached_.on() && phaseMs >= floorMs && stalled(batch)) {
+    char why[96];
+    snprintf(why, sizeof(why), "drying has stalled at %.1f %% (heading for %.1f %% in this air, under the goal)",
+             lossPct_, plateauPct_);
+    moveOn(batch, why);
+    return;
   }
 
   // SLOW_DRYING: still short of the goal well past the timed hours. It keeps
@@ -377,6 +451,7 @@ void Progress::moveOn(Batch& batch, const char* why) {
   goalReached_.reset();
   floorNoted_  = false;
   slowDrying_  = false;
+  floorUnderGoal_ = 0;   // a new phase, a new goal
 }
 
 void Progress::reset() {
@@ -407,4 +482,110 @@ void Progress::reset() {
   grade_          = '-';
   goalReached_.reset();
   noWeight_.reset();
+  nHours_           = 0;
+  lastHourT_        = 0;
+  plateauPct_       = NAN;
+  plateauTauH_      = NAN;
+  etaTargetH_       = NAN;
+  lossPerDay_       = NAN;
+  floorUnderTarget_ = 0;
+  floorUnderGoal_   = 0;
+  goalHigh_         = false;
+}
+
+// Meat taken off or hung on (item 3). before / after: the accepted minute
+// weights either side of the step.
+void Progress::meatStep(Batch& batch, float before, float after) {
+  const float start = batch.startWeightG();
+  float newStart;
+  if (after < before) {
+    // Taken off. What's left has dried like the rest, so it lost the same
+    // share: scale the start weight by the same after/before. "% lost" then
+    // carries on unchanged, for the meat still hanging.
+    const float ratio = after / before;
+    newStart = start * ratio;
+    batch.weighTotals().startUncG *= ratio;
+    for (uint8_t i = 0; i < nHours_; i++) hourW_[i] *= ratio;   // the curve, in the same terms
+    snprintf(logNote_, sizeof(logNote_), "meat_off %+.0fg start_now %.0fg", after - before, newStart);
+  } else {
+    // Hung on. It's fresh: its weight is simply more start weight. The curve
+    // starts again - the new meat dries on its own clock.
+    newStart = start + (after - before);
+    nHours_  = 0;
+    snprintf(logNote_, sizeof(logNote_), "meat_on %+.0fg start_now %.0fg", after - before, newStart);
+  }
+  batch.setStartWeight(newStart, batch.startTempC());
+  logNotePending_ = true;
+  Serial.printf("Weighing: %+.0f g in a minute and it stayed - meat %s. Start weight now %.0f g, "
+                "so %% lost carries on for what's hanging.\n",
+                after - before, after < before ? "taken off" : "hung on", newStart);
+}
+
+// Once an hour of batch time (Drying 2 and Finishing, trusted weighing only):
+// keep the decision weight, refit the curve, and update the forecast.
+void Progress::hourlyCurve(const Batch& batch, uint32_t t) {
+  const Phase phase = batch.phase();
+  if (phase != Phase::Drying2 && phase != Phase::Finishing) return;
+  if (isnan(lossPct_) || !(grade_ == 'G' || grade_ == 'F')) return;
+  if (nHours_ > 0 && t - lastHourT_ < HOUR_MS) return;
+  lastHourT_ = t;
+
+  const float start = batch.startWeightG();
+  if (nHours_ == PLATEAU_WINDOW_H + 1) {              // full: drop the oldest
+    memmove(hourW_, hourW_ + 1, PLATEAU_WINDOW_H * sizeof(float));
+    memmove(hourT_, hourT_ + 1, PLATEAU_WINDOW_H * sizeof(uint32_t));
+    nHours_--;
+  }
+  hourW_[nHours_] = start * (1.0f - lossPct_ / 100.0f);
+  hourT_[nHours_] = t;
+  nHours_++;
+
+  // Points lost in the last 24 h (from the point ~24 h back, if there is one).
+  lossPerDay_ = NAN;
+  for (uint8_t i = 0; i < nHours_; i++) {
+    if (t - hourT_[i] <= 24UL * HOUR_MS) {
+      if (t - hourT_[i] >= 23UL * HOUR_MS) lossPerDay_ = (hourW_[i] - hourW_[nHours_ - 1]) / start * 100.0f;
+      break;
+    }
+  }
+
+  const CurveFit fit = fitCurve(hourW_, hourT_, nHours_, start);
+  if (!fit.ok) {
+    plateauPct_ = plateauTauH_ = etaTargetH_ = NAN;
+    floorUnderTarget_ = floorUnderGoal_ = 0;
+    return;
+  }
+  plateauPct_  = (1.0f - fit.floorG / start) * 100.0f;
+  plateauTauH_ = fit.tauH;
+
+  // When does it reach the target? Solve floor + (W_now - floor) e^(-h/tau) = W_target.
+  const float target  = profileLoss(batch.profile());
+  const float wNow    = hourW_[nHours_ - 1];
+  const float wTarget = start * (1.0f - target / 100.0f);
+  if (wNow <= wTarget)          etaTargetH_ = 0.0f;
+  else if (wTarget > fit.floorG) etaTargetH_ = fit.tauH * logf((wNow - fit.floorG) / (wTarget - fit.floorG));
+  else                          etaTargetH_ = NAN;   // under the floor: not in this air
+
+  // Out of reach? Counted in fits running, so one odd fit doesn't decide it.
+  const float goal = phaseGoalPct(phase, batch.profile());
+  floorUnderTarget_ = plateauPct_ < target - PLATEAU_MARGIN_PT ? min(floorUnderTarget_ + 1, 255) : 0;
+  floorUnderGoal_   = plateauPct_ < goal   - PLATEAU_MARGIN_PT ? min(floorUnderGoal_ + 1, 255)   : 0;
+  const bool high = floorUnderTarget_ >= PLATEAU_CONFIRM_FITS || (goalHigh_ && plateauPct_ < target - 0.5f);
+  if (high != goalHigh_) {
+    if (high) Serial.printf("NOTICE: %s - heading for %.1f %%, the target is %.0f %%. %s\n",
+                            WARN_NAME[GOAL_HIGH_INDEX], plateauPct_, target, WARN_TEXT[GOAL_HIGH_INDEX]);
+    else      Serial.printf("NOTICE over: %s - now heading for %.1f %%\n", WARN_NAME[GOAL_HIGH_INDEX], plateauPct_);
+  }
+  goalHigh_ = high;
+  Serial.printf("Curve: heading for %.1f %% lost (tau %.0f h), %.1f points in the last 24 h%s\n",
+                plateauPct_, plateauTauH_, lossPerDay_, isnan(etaTargetH_) ? "" : "");
+}
+
+// This phase's goal is out of reach in this air (several fits agree), and the
+// last 24 h agree: the meat is barely losing any more.
+bool Progress::stalled(const Batch& batch) const {
+  (void)batch;
+  if (live.stallPtsPerDay <= 0.0f) return false;           // switched off
+  if (floorUnderGoal_ < PLATEAU_CONFIRM_FITS) return false;
+  return !isnan(lossPerDay_) && lossPerDay_ < live.stallPtsPerDay;
 }

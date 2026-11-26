@@ -61,6 +61,7 @@ section{padding-block:52px;border-top:1px solid var(--line)}
 .alerts:empty{display:none}
 .alert{border-left:4px solid var(--heat);background:var(--surface);padding:12px 16px;margin-bottom:10px;font-size:15px}
 .alert.fault{border-left-color:var(--fault)}
+.alert.note{border-left-color:var(--cool)}
 .alert b{font-family:var(--mono);font-weight:500;letter-spacing:.06em;margin-right:8px}
 .chart{background:var(--surface);border-radius:16px;padding:16px 14px 8px;margin-top:24px}
 .chart svg{display:block;width:100%;height:auto}

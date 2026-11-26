@@ -31,8 +31,8 @@ constexpr const char HOOD_PAGE[] = R"HTML(<!doctype html>
     <p class="eyebrow">Under the hood</p>
     <h1 style="margin-top:14px">Every <em>number</em>.</h1>
     <p class="lede" style="margin-top:20px;font-size:18px">Everything the box is working with, live. The controls and settings
-      below change the box straight away, and settings are saved. The safety layers &mdash; the 35&nbsp;&deg;C ceiling, the interlocks,
-      the heater's time limits and the watchdog &mdash; can't be switched off from here.</p>
+      below change the box straight away, and settings are saved. The safety layers &mdash; the 35&nbsp;&deg;C ceiling, the interlocks
+      and the watchdog &mdash; can't be switched off from here.</p>
   </div>
 
   <section>
@@ -150,8 +150,10 @@ function render() {
                             : 'The brain is in charge.';
   if (!touched.h) { $('hSlider').value = t.heaterAsked; $('hVal').textContent = t.heaterAsked; }
   if (!touched.f) { $('fSlider').value = t.fanPct;      $('fVal').textContent = t.fanPct; }
-  $('hNote').textContent = `Giving ${t.heaterApplied} % now · limit ${t.heaterLimit} %` + (t.heaterBlock ? ` · blocked: ${t.heaterBlock}` : '');
-  $('fNote').textContent = `${t.fanRpm} rpm` + (t.fanStalled ? ' · STALLED' : '') + (t.dryCapOn ? ` · dry cap ${t.dryCapPct} %` : '');
+  $('hNote').textContent = `Giving ${t.heaterApplied} % now` + (t.aimC != null ? ` · aim ${f(t.aimC, 1, ' °C')}` : '') +
+                           (t.heaterBlock ? ` · blocked: ${t.heaterBlock}` : '');
+  $('fNote').textContent = `${t.fanRpm} rpm` + (t.fanStalled ? ' · STALLED' : '') + (t.dryCapOn ? ` · dry cap ${t.dryCapPct} %` : '') +
+                           (t.heatCapOn ? ` · heat cap ${t.heatCapPct} %` : '');
   $('dOn').classList.toggle('on', t.doorSwitchOn);
   $('dOff').classList.toggle('on', !t.doorSwitchOn);
   $('dNote').textContent = `Door ${t.doorShut ? 'shut' : 'open'}` + (t.doorSwitchOn ? '' : ' (ignored while the switch is off)');
@@ -176,25 +178,29 @@ function render() {
     card('Climate and the PI loop', [
       ['Air now', f(t.tempC, 2, ' °C') + ' · ' + f(t.rh, 1, ' %RH')],
       ['Sensor', pill(t.sensor, t.sensor === 'OK' ? 'ok' : 'bad')],
-      ['Aim', f(t.aimC, 1, ' °C')],
+      ['Aim', t.aimC == null ? 'none: this phase doesn\'t heat' : f(t.aimC, 1, ' °C') +
+        (t.aimShift ? ` <small>recipe ${f(t.baseAimC, 1)} ${t.aimShift > 0 ? '+' : ''}${t.aimShift.toFixed(1)} (${t.aimShift > 0 ? 'too damp: warmer' : 'too dry: cooler'})</small>` : '')],
       ['10 s average', f(t.avgTempC, 2, ' °C')],
       ['Error (aim − air)', f(t.piError, 2, ' °C')],
       ['P term', f(t.piP, 1, ' %')],
       ['I term', f(t.piI, 1, ' %')],
-      ['Output', f(t.piOut, 1, ' %') + ` <small>ceiling ${f(t.piCeiling, 0, ' %')}</small>`],
+      ['Output', f(t.piOut, 1, ' %')],
       ['Gains', `Kp ${f(t.piKp, 1)} · Ti ${f(t.piTiS == null ? null : t.piTiS / 60, 1, ' min')}`],
     ]),
     card('Heater', [
-      ['Asked / after limits / giving', `${t.heaterAsked} / ${t.heaterEffective} / ${t.heaterApplied} %`],
+      ['Asked / giving', `${t.heaterAsked} / ${t.heaterApplied} %`],
       ['Pin right now', t.heaterPinOn ? pill('on', 'warn') : 'off'],
-      ['Limit now', t.heaterLimit + ' %'],
+      ['2 min average', f(t.heaterAvg, 0, ' %') + meter(t.heaterAvg || 0, 100)],
+      ['State', t.flatOut ? pill('flat out, below its aim', 'warn') : t.spare ? pill('room to spare', 'ok') : 'holding'],
       ['Blocked by', t.heaterBlock || 'nothing'],
-      ['Above 80 % used', `${f(t.topUsedS / 60, 1)} of ${f(t.topMaxS / 60, 0)} min` + (t.topHeld ? ' ' + pill('held', 'warn') : '') + meter(t.topUsedS, t.topMaxS)],
-      ['Above 60 % used', `${f(t.highUsedS / 60, 1)} of ${f(t.highMaxS / 60, 0)} min` + (t.highHeld ? ' ' + pill('held', 'warn') : '') + meter(t.highUsedS, t.highMaxS)],
+      ['Time limits', 'none since v1.2.0 <small>(35 °C ceiling and interlocks still on)</small>'],
     ]),
-    card('Fan and the humidity controller', [
+    card('Fan, shift and the humidity controller', [
       ['Fan', `${t.fanPct} % · ${t.fanRpm} rpm <small>raw ${t.fanRawRpm}</small>` + (t.fanStalled ? ' ' + pill('stalled', 'bad') : '')],
-      ['Range', `${t.fanMin}–${t.fanMax} %` + (t.dryCapOn ? ' ' + pill('dry cap ' + t.dryCapPct + ' %', 'warn') : '')],
+      ['Range', `${t.fanMin}–${t.fanMax} %` + (t.dryCapOn ? ' ' + pill('dry cap ' + t.dryCapPct + ' %', 'warn') : '') +
+                  (t.heatCapOn ? ' ' + pill('heat cap ' + t.heatCapPct + ' %', 'warn') : '')],
+      ['Aim shift', t.aimShift ? `${t.aimShift > 0 ? '+' : ''}${t.aimShift.toFixed(1)} °C` : 'none'],
+      ['Water in the air', f(t.waterGm3, 1, ' g/m³')],
       ['Band', t.rhLow == null ? '—' : `${t.rhLow}–${t.rhHigh} %RH`],
       ['2 min average', f(t.avgRh, 1, ' %RH')],
       ['Trend', t.rhTrend == null ? '—' : (t.rhTrend > 0 ? '+' : '') + t.rhTrend.toFixed(1) + ' %RH since the last decision'],
@@ -210,6 +216,10 @@ function render() {
       ['Lost', f(t.lossPct, 2, ' %')],
       ['Integrity', t.integrityPts == null ? '—' : `±${t.integrityPts.toFixed(2)} points · grade ${t.grade}`],
       ['Phase ends by', t.byWeight ? 'weight' : 'time'],
+      ['Drying curve', t.plateauPct == null ? 'needs about a day of data' :
+        `heading for ${t.plateauPct.toFixed(1)} % <small>(τ ${f(t.plateauTauH, 0, ' h')})</small>` + (t.goalHigh ? ' ' + pill('under the target', 'warn') : '')],
+      ['Last 24 h', t.lossPerDay == null ? '—' : t.lossPerDay.toFixed(2) + ' points'],
+      ['Target in', t.etaTargetH == null ? '—' : f(t.etaTargetH, 1, ' h')],
     ]),
     card('System', [
       ['Firmware', 'v' + t.version],

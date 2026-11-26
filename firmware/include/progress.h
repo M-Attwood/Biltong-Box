@@ -9,9 +9,15 @@
 //      is first corrected for temperature: the scale reads ~5 g less per C
 //      warmer than at the start weight (SCALE_TEMP_G_PER_C), so that's added back.
 //   3. Jumps: a minute-to-minute step bigger than drying could ever do is held
-//      back. Gone again within 5 minutes -> ignored. Still there -> believed
-//      (a strip fell? the rack moved?), counted against integrity, and the
-//      WEIGHT_JUMP alert comes up.
+//      back. Gone again within 5 minutes -> ignored. Still there -> believed:
+//      - MEAT_STEP_G or more (v1.2.0) = meat taken off or hung on. Taken off:
+//        the start weight is scaled by after/before (what's left dried like the
+//        rest), so "% lost" carries on for the meat still hanging. Hung on: its
+//        weight is added to the start weight (it's fresh). Logged, not counted
+//        against integrity. (Batch 1: a strip taken off at 88.7 h made the
+//        weighing POOR, the time rules took over and the batch said DONE.)
+//      - smaller (a strip fell? the rack moved?) -> counted against integrity,
+//        and the WEIGHT_JUMP alert comes up.
 //   4. The decision value: the median of the last 15 accepted minutes. % lost
 //      = (start - that) / start.
 //   5. Drift clamp: meat can't lose more than DRY_RATE_MAX_PCT_H an hour. When
@@ -46,6 +52,19 @@
 //      = shown + that / start. Strips come off one at a time, so each new still
 //      reading replaces the last - the final one is the empty rack. Each goes
 //      in the batch log; further off than END_ZERO_WARN_G -> SCALE_DRIFT.
+//  12. The drying curve (v1.2.0). Every hour, the decision weight is kept, and
+//      the last PLATEAU_WINDOW_H of them are fitted to W = floor + A x exp(-t/tau):
+//      the weight heads for a FLOOR set by the air. For each of 40 time
+//      constants (6 h to 240 h) that's a straight-line fit; the best one wins.
+//      From it: where it's heading (plateauPct), and when it reaches the target
+//      (etaTargetH). Batch 1 showed it needs a day of curve and still wanders
+//      +-2 points, so it's a FORECAST: on its own it never ends a phase.
+//        - GOAL_HIGH (a notice): the floor is PLATEAU_MARGIN_PT under the target
+//          in 3 fits running.
+//        - Stalled: the floor is under THIS PHASE's goal AND the last 24 h
+//          gained less than live.stallPtsPerDay -> the phase ends there.
+//      The hourly weights live in RAM: after a restart the forecast needs a
+//      day to come back (the batch itself carries on).
 //  11. Backups. Integrity POOR for 30 min -> the time rules take over
 //      (WEIGHT_POOR) until it's been GOOD or FAIR for 30 min; and a POOR (or
 //      not-yet-known) grade never counts towards a weight goal. A time floor:
@@ -72,7 +91,14 @@ public:
   bool     byWeight() const     { return byWeight_; }     // true = weight rules, false = time rules right now
   float    integrityPts() const { return integrityPts_; } // +- points of % lost (NAN = not known yet)
   char     grade() const        { return grade_; }        // 'G' good, 'F' fair, 'P' poor, '-' not yet
-  uint16_t warnings() const;                              // WARN_ bits 5-9 (warnings.h)
+  uint16_t warnings() const;                              // WARN_ bits 5-10 (warnings.h)
+
+  // The drying-curve forecast (item 12). NAN = not known (yet).
+  float plateauPct() const  { return plateauPct_; }      // % lost the curve heads for
+  float plateauTauH() const { return plateauTauH_; }     // its time constant, hours
+  float etaTargetH() const  { return etaTargetH_; }      // hours until the target (NAN: unknown or out of reach)
+  float lossPerDay() const  { return lossPerDay_; }      // points lost in the last 24 h
+  bool  goalHigh() const    { return goalHigh_; }        // the floor is under the target (GOAL_HIGH)
 
   // The end-of-batch zero check (item 10).
   float endZeroG() const    { return endZeroG_; }     // the empty rack as the weighing saw it (NAN = not yet)
@@ -90,6 +116,9 @@ private:
   void checkPhaseEnd(Batch& batch);
   void checkEndZero(const Batch& batch, const Scale& scale);
   void moveOn(Batch& batch, const char* why);
+  void meatStep(Batch& batch, float before, float after);
+  void hourlyCurve(const Batch& batch, uint32_t t);
+  bool stalled(const Batch& batch) const;
 
   Batch::Phase prevPhase_   = Batch::Phase::Ready;
   bool         prevScaleOk_ = false;
@@ -139,6 +168,19 @@ private:
   SlowFlag poor_{ WEIGHT_POOR_ON_MS, WEIGHT_POOR_OFF_MS };   // integrity POOR long enough -> time rules
   bool     slowDrying_ = false;   // SLOW_DRYING
   bool     floorNoted_ = false;   // "goal reached, waiting for the time floor" said once this phase
+
+  // The drying curve (item 12): hourly decision weights, oldest first.
+  float    hourW_[PLATEAU_WINDOW_H + 1];
+  uint32_t hourT_[PLATEAU_WINDOW_H + 1];   // batch-clock ms
+  uint8_t  nHours_       = 0;
+  uint32_t lastHourT_    = 0;
+  float    plateauPct_   = NAN;
+  float    plateauTauH_  = NAN;
+  float    etaTargetH_   = NAN;
+  float    lossPerDay_   = NAN;
+  uint8_t  floorUnderTarget_ = 0;   // fits running with the floor under the target...
+  uint8_t  floorUnderGoal_   = 0;   // ...and under this phase's goal
+  bool     goalHigh_     = false;
 
   // The NO_WEIGHT alert: drying without usable weight (batch clock).
   SlowFlag noWeight_{ NO_WEIGHT_ON_MS, NO_WEIGHT_OFF_MS };

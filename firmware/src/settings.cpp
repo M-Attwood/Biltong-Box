@@ -13,8 +13,8 @@ LiveSettings live = {
   static_cast<float>(DRYING2_GOAL_PCT),
   HEATER_KP,
   HEATER_TI_S / 60.0f,
-  HEATER_TOP_MAX_S / 60.0f,
-  HEATER_HIGH_MAX_S / 60.0f,
+  AIM_SHIFT_MAX_C,
+  STALL_PTS_PER_DAY,
   static_cast<float>(FAN_STEP_PCT),
   static_cast<float>(FAN_STEP_MAX_PCT),
   static_cast<float>(FAN_STEP_SAMPLES) * CONTROL_SAMPLE_MS / 1000.0f,
@@ -35,7 +35,7 @@ struct Entry {
 // short (15 characters at most) and never be reused for something else.
 //   key          group                 label                       unit         min    max    step  dp
 const Entry TABLE[] = {
-  {{"d1_aim",    "Drying 1 (surface)", "Air aim",                  "\xC2\xB0" "C", 18,  MAX_AIR_C - 3, 0.5f, 1}, Kind::F32, &live.recipe[0].tempC,     RECIPE_DRYING1.tempC},
+  {{"d1_aim",    "Drying 1 (surface)", "Air aim (at least; 0 = no heat)", "\xC2\xB0" "C", 0, MAX_AIR_C - 3, 0.5f, 1}, Kind::F32, &live.recipe[0].tempC, RECIPE_DRYING1.tempC},
   {{"d1_rhlo",   "Drying 1 (surface)", "Humidity band, low",       "%",          30,    85,    1,     0}, Kind::F32, &live.recipe[0].rhLow,     RECIPE_DRYING1.rhLow},
   {{"d1_rhhi",   "Drying 1 (surface)", "Humidity band, high",      "%",          35,    90,    1,     0}, Kind::F32, &live.recipe[0].rhHigh,    RECIPE_DRYING1.rhHigh},
   {{"d1_fanmin", "Drying 1 (surface)", "Fan minimum",              "%",          15,    60,    1,     0}, Kind::U8,  &live.recipe[0].fanMinPct, RECIPE_DRYING1.fanMinPct},
@@ -54,11 +54,11 @@ const Entry TABLE[] = {
   {{"d2_goal",   "Profiles and phases", "Drying 2 ends at",        "% of target", 50,   95,    1,     0}, Kind::F32, &live.drying2GoalPct,      static_cast<float>(DRYING2_GOAL_PCT)},
   {{"kp",        "Heater PI loop",     "Kp: heat per C below aim", "%/\xC2\xB0" "C", 1, 100,   0.5f,  1}, Kind::F32, &live.heaterKp,            HEATER_KP},
   {{"ti",        "Heater PI loop",     "Ti: integral time",        "min",         1,   120,    0.5f,  1}, Kind::F32, &live.heaterTiMin,         HEATER_TI_S / 60.0f},
-  {{"top_min",   "Heater time limits", "Above 80 % for at most",   "min",         1,    20,    1,     0}, Kind::F32, &live.heaterTopMin,        HEATER_TOP_MAX_S / 60.0f},
-  {{"high_min",  "Heater time limits", "Above 60 % for at most",   "min",         5,    60,    1,     0}, Kind::F32, &live.heaterHighMin,       HEATER_HIGH_MAX_S / 60.0f},
-  {{"fan_step",  "Fan controller",     "Smallest step",            "%",           1,    10,    1,     0}, Kind::F32, &live.fanStepPct,          static_cast<float>(FAN_STEP_PCT)},
-  {{"fan_stepmax","Fan controller",    "Biggest step",             "%",           2,    30,    1,     0}, Kind::F32, &live.fanStepMaxPct,       static_cast<float>(FAN_STEP_MAX_PCT)},
-  {{"fan_period","Fan controller",     "Decides every",            "s",          30,   600,   10,     0}, Kind::F32, &live.fanPeriodS,          FAN_STEP_SAMPLES * CONTROL_SAMPLE_MS / 1000.0f},
+  {{"aim_shift", "Climate controller", "Warm / cool shift, at most", "\xC2\xB0" "C", 0,   3,    0.5f,  1}, Kind::F32, &live.aimShiftMaxC,        AIM_SHIFT_MAX_C},
+  {{"fan_step",  "Climate controller", "Fan: smallest step",       "%",           1,    10,    1,     0}, Kind::F32, &live.fanStepPct,          static_cast<float>(FAN_STEP_PCT)},
+  {{"fan_stepmax","Climate controller", "Fan: biggest step",       "%",           2,    30,    1,     0}, Kind::F32, &live.fanStepMaxPct,       static_cast<float>(FAN_STEP_MAX_PCT)},
+  {{"fan_period","Climate controller", "Decides every",            "s",          30,   600,   10,     0}, Kind::F32, &live.fanPeriodS,          FAN_STEP_SAMPLES * CONTROL_SAMPLE_MS / 1000.0f},
+  {{"stall",     "Profiles and phases", "Stalled below (0 = never)", "pts/day",    0,     5,    0.5f,  1}, Kind::F32, &live.stallPtsPerDay,      STALL_PTS_PER_DAY},
 };
 constexpr uint8_t COUNT = sizeof(TABLE) / sizeof(TABLE[0]);
 
@@ -97,6 +97,7 @@ const char* check(uint8_t i, float v) {
     if (TABLE[i].ptr == &live.recipe[k].rhLow  && v > live.recipe[k].rhHigh - 5) return "must be at least 5 below the high end of the band";
     if (TABLE[i].ptr == &live.recipe[k].rhHigh && v < live.recipe[k].rhLow + 5)  return "must be at least 5 above the low end of the band";
   }
+  if (TABLE[i].ptr == &live.recipe[0].tempC && v > 0.0f && v < 18.0f) return "0 (no heat), or 18 and up";
   if (TABLE[i].ptr == &live.fanStepPct    && v > live.fanStepMaxPct) return "can't be bigger than the biggest step";
   if (TABLE[i].ptr == &live.fanStepMaxPct && v < live.fanStepPct)    return "can't be smaller than the smallest step";
   return nullptr;

@@ -35,7 +35,6 @@ The task watchdog reboots the chip if a pass ever takes more than 5 s.
 |---|---|
 | NVS (Preferences) | the batch (phase, times, start weight), scale zero and calibration, door switch on/off, the 24 tunable settings |
 | LittleFS | one CSV log per batch, plus test logs; the oldest are removed when space runs low |
-| RTC memory | the heater's time-limit buckets. They survive a reboot but not a power cut, so a crash loop can't hand out fresh high-heat time |
 
 ## Modules
 
@@ -45,8 +44,8 @@ The task watchdog reboots the chip if a pass ever takes more than 5 s.
 | `batch` · `batch_store` · `batch_log` | the phase state machine, power-cut resume, CSV logging |
 | `climate_sensor` · `sht41` (`sht31`, `dht11`) | sensor base class with health tracking; the SHT41 driver with CRC checks |
 | `fan` | 25 kHz LEDC PWM, tach ISR, rpm, stall detection |
-| `heater` | time-proportioning, leaky-bucket time limits in RTC memory |
-| `pi_controller` · `climate_control` | the PI loop with a moving ceiling and bumpless retune; the adaptive humidity controller; warnings |
+| `heater` | time-proportioning (no time limits since v1.2.0) |
+| `pi_controller` · `climate_control` | the PI loop with bumpless retune; the climate controller that moves the fan and a warm/cool shift of the aim together; warnings and notices |
 | `scale` · `progress` · `still_detector` | HX710C bit-banging; robust weighing and phase ends; the stillness check |
 | `settings` | the table of live, range-checked settings saved to flash |
 | `wifi_link` · `ntfy` · `alerts` | Wi-Fi with back-off, mDNS and NTP; pinned-TLS push messages; the rules for what to send |

@@ -39,8 +39,9 @@ const char* profileShort(Profile p) {
 
 // Each warning / fault as two short words, one per line. Indexed by bit / fault number.
 constexpr const char* WARN_WORDS[][2] = {   // [] = "count them for me"; the assert below checks
-  { "TEMP",  "LOW"  }, { "TEMP", "HIGH" }, { "RH", "HIGH" }, { "RH", "LOW" }, { "MOULD", "RISK" },
+  { "TEMP",  "LOW"  }, { "TEMP", "HIGH" }, { "AIR", "DAMP" }, { "RH", "LOW" }, { "MOULD", "RISK" },
   { "NO",    "WEIGHT" }, { "WEIGHT", "JUMP" }, { "WEIGHT", "POOR" }, { "SCALE", "DRIFT" }, { "SLOW", "DRYING" },
+  { "GOAL",  "HIGH" },
 };
 static_assert(sizeof(WARN_WORDS) / sizeof(WARN_WORDS[0]) == WARN_COUNT, "one pair of words per warning");
 const char* faultWord(uint8_t code, uint8_t line) {
@@ -115,7 +116,8 @@ void Display::update(const DisplayData& d) {
   // Something new went wrong? Jump to Alerts. "d.warnings & ~prevWarnings_"
   // keeps only the bits that are on now but weren't before.
   const uint8_t fault     = d.phase == Phase::Fault ? d.faultCode : 0;
-  const bool    newAlert  = (d.warnings & ~prevWarnings_) != 0 || (fault != 0 && fault != prevFault_);
+  // A notice (warnings.h) doesn't jump: worth knowing, nothing to fix.
+  const bool    newAlert  = (d.warnings & ~prevWarnings_ & ~WARN_NOTICES) != 0 || (fault != 0 && fault != prevFault_);
   prevWarnings_ = d.warnings;
   prevFault_    = fault;
   if (newAlert) {
@@ -204,8 +206,8 @@ void Display::drawMain(const DisplayData& d) {
   if (d.phase == Phase::Fault) {
     snprintf(buf, sizeof(buf), "F%u", d.faultCode);
     badge(buf);
-  } else if (d.warnings != 0) {
-    snprintf(buf, sizeof(buf), "!%u", countBits(d.warnings));
+  } else if ((d.warnings & ~WARN_NOTICES) != 0) {   // notices aren't counted
+    snprintf(buf, sizeof(buf), "!%u", countBits(d.warnings & ~WARN_NOTICES));
     badge(buf);
   }
 }
@@ -243,8 +245,9 @@ void Display::drawHeatFan(const DisplayData& d) {
   text("HEAT");
   snprintf(buf, sizeof(buf), "%u%%", d.heaterPct);
   big(buf);
-  if (d.heaterBlocked) text("BLOCK");
-  else { snprintf(buf, sizeof(buf), "max%u", d.heaterLimitPct); text(buf); }
+  if (d.heaterBlocked)    text("BLOCK");
+  else if (isnan(d.aimC)) text("room");     // this phase doesn't heat
+  else { snprintf(buf, sizeof(buf), "to%.1f", d.aimC); text(buf); }   // what it aims for
   rule();
 
   text("FAN");

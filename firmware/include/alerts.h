@@ -37,6 +37,7 @@ struct AlertInputs {
   float        tempC;          // NAN = no reading
   float        rh;
   uint16_t     warnings;       // WARN_ bit flags
+  float        plateauPct;     // where the drying curve is heading (NAN = no forecast yet)
 };
 
 class PhoneAlerts {

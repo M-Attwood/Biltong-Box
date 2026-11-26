@@ -36,7 +36,7 @@ def raw_string(header, tag):
 # ---- the pretend box's state: what the controls and settings change ----
 SETTINGS = [
     # key, group, label, unit, min, max, step, dp, default
-    ("d1_aim", "Drying 1 (surface)", "Air aim", "°C", 18, 32, 0.5, 1, 23.0),
+    ("d1_aim", "Drying 1 (surface)", "Air aim (at least; 0 = no heat)", "°C", 0, 32, 0.5, 1, 23.0),
     ("d1_rhlo", "Drying 1 (surface)", "Humidity band, low", "%", 30, 85, 1, 0, 50),
     ("d1_rhhi", "Drying 1 (surface)", "Humidity band, high", "%", 35, 90, 1, 0, 60),
     ("d1_fanmin", "Drying 1 (surface)", "Fan minimum", "%", 15, 60, 1, 0, 20),
@@ -55,11 +55,11 @@ SETTINGS = [
     ("d2_goal", "Profiles and phases", "Drying 2 ends at", "% of target", 50, 95, 1, 0, 80),
     ("kp", "Heater PI loop", "Kp: heat per C below aim", "%/°C", 1, 100, 0.5, 1, 20),
     ("ti", "Heater PI loop", "Ti: integral time", "min", 1, 120, 0.5, 1, 15),
-    ("top_min", "Heater time limits", "Above 80 % for at most", "min", 1, 20, 1, 0, 10),
-    ("high_min", "Heater time limits", "Above 60 % for at most", "min", 5, 60, 1, 0, 30),
-    ("fan_step", "Fan controller", "Smallest step", "%", 1, 10, 1, 0, 2),
-    ("fan_stepmax", "Fan controller", "Biggest step", "%", 2, 30, 1, 0, 16),
-    ("fan_period", "Fan controller", "Decides every", "s", 30, 600, 10, 0, 120),
+    ("aim_shift", "Climate controller", "Warm / cool shift, at most", "°C", 0, 3, 0.5, 1, 2.0),
+    ("fan_step", "Climate controller", "Fan: smallest step", "%", 1, 10, 1, 0, 2),
+    ("fan_stepmax", "Climate controller", "Fan: biggest step", "%", 2, 30, 1, 0, 16),
+    ("fan_period", "Climate controller", "Decides every", "s", 30, 600, 10, 0, 120),
+    ("stall", "Profiles and phases", "Stalled below (0 = never)", "pts/day", 0, 5, 0.5, 1, 1.5),
 ]
 values = {s[0]: s[8] for s in SETTINGS}
 box = {"mode": "AUTO", "heater": 46, "fan": 34, "door_on": True}
@@ -75,6 +75,8 @@ def check(key, v):
             return "must be at least 5 below the high end of the band"
         if key == p + "_rhhi" and v < values[p + "_rhlo"] + 5:
             return "must be at least 5 above the low end of the band"
+    if key == "d1_aim" and 0 < v < 18:
+        return "0 (no heat), or 18 and up"
     if key == "fan_step" and v > values["fan_stepmax"]:
         return "can't be bigger than the biggest step"
     if key == "fan_stepmax" and v < values["fan_step"]:
@@ -97,22 +99,32 @@ def phase_at(h):
 
 
 def fake_log():
+    """v1.2.0's columns: a clock, the aim actually used (with a warm shift for a while),
+    the fan rpm, the forecast - and a strip taken off at 30 h (a meat_off note)."""
     random.seed(1)
-    rows = ["batch_s,phase,temp_c,rh_pct,weight_g,fan_pct,heater_pct,loss_pct,integrity_pt,note"]
+    rows = ["batch_s,clock,phase,temp_c,aim_c,rh_pct,weight_g,fan_pct,fan_rpm,heater_pct,loss_pct,integrity_pt,plateau_pct,note"]
     h = 0.0
+    t0 = time.time() - 40 * 3600
+    scale = 1.0
     while h <= 40:
         ph = phase_at(h)
-        aim = 23 if ph == "DRYING 1" else 27.5
+        shift = 1.0 if 8 < h < 18 else 0.0
+        aim = 23 if ph == "DRYING 1" else 27.5 + shift
         t = aim - 1.5 * math.exp(-h / 1.5) + random.uniform(-0.3, 0.3)
         rh = 58 - 10 * (1 - math.exp(-h / 10)) + random.uniform(-2, 2)
         loss = loss_at(h) + random.uniform(-0.15, 0.15)
         heat = 0 if ph == "PAUSED" else max(0, min(100, 45 + random.uniform(-15, 15)))
         fan = 20 if ph == "PAUSED" else 25 + (8 if rh > 52 else 0)
-        note = {0.0: "start", 6.0: "change", 21.0833: "pause", 21.3333: "resume"}.get(round(h, 4), "")
-        if 30 < h < 31:
-            note = (note + " RH_HIGH").strip()
-        rows.append(f"{int(h * 3600)},{ph},{t:.2f},{rh:.1f},{START_G * (1 - loss / 100):.1f},"
-                    f"{fan:.0f},{heat:.0f},{loss:.2f},0.6,{note}")
+        note = {0.0: f"start MEDIUM {values['loss_med']:.0f}% {START_G:.0f}g", 6.0: "change", 21.0833: "pause",
+                21.3333: "resume", 30.0: "meat_off -160g start_now 2253g"}.get(round(h, 4), "")
+        if h >= 30.0:
+            scale = 0.9085
+        if 31 < h < 33:
+            note = (note + " AIR_DAMP").strip()
+        clock = time.strftime("%Y-%m-%d %H:%M", time.localtime(t0 + h * 3600))
+        plateau = f"{58.0 + random.uniform(-0.3, 0.3):.1f}" if h > 24 else ""
+        rows.append(f"{int(h * 3600)},{clock},{ph},{t:.2f},{aim:.1f},{rh:.1f},{START_G * scale * (1 - loss / 100):.1f},"
+                    f"{fan:.0f},{600 + fan * 34},{heat:.0f},{loss:.2f},0.6,{plateau},{note}")
         h += 5 / 60
     return ("\n".join(rows) + "\n").encode("utf-8")
 
@@ -128,17 +140,20 @@ def now_state():
     loss = loss_at(h)
     applied = box["heater"]
     return {
-        "version": "1.1.0", "phase": "DRYING 2", "dryingPhase": "DRYING 2", "profile": "MEDIUM",
+        "version": "1.2.0", "phase": "DRYING 2", "dryingPhase": "DRYING 2", "profile": "MEDIUM",
         "targetPct": values["loss_med"], "batchNo": 3, "batchHours": round(h, 2), "speed": 1, "mode": box["mode"],
         "fault": 0, "faultText": "", "tempC": round(27.4 + random.uniform(-0.2, 0.2), 2),
-        "rh": round(53 + random.uniform(-1, 1), 1), "aimC": values["d2_aim"],
+        "rh": round(53 + random.uniform(-1, 1), 1), "aimC": values["d2_aim"] + 1.0, "aimShift": 1.0,
         "rhLow": values["d2_rhlo"], "rhHigh": values["d2_rhhi"],
-        "heaterPct": applied, "heaterLimit": 100, "heaterBlocked": False, "heaterBlock": None,
+        "heaterPct": applied, "heaterBlocked": False, "heaterBlock": None,
         "fanPct": box["fan"], "fanRpm": 600 + box["fan"] * 34, "startG": START_G,
         "nowG": round(START_G * (1 - loss / 100), 1), "lossPct": round(loss, 2), "integrityPts": 0.6,
+        "plateauPct": 58.0, "plateauTauH": 70.0, "etaTargetH": round(70 * math.log((58 - loss) / (58 - values["loss_med"])), 1)
+        if loss < values["loss_med"] < 58 else None,
         "grade": "G", "byWeight": True, "door": "SHUT" if box["door_on"] else "shut (ignored)",
         "uptimeS": int(time.time() - STARTED) + 151200, "rssi": -63,
-        "warnings": [{"name": "RH_HIGH", "text": "fan at its maximum, humidity still above the band (damp room air?)"}],
+        "warnings": [{"name": "AIR_DAMP", "notice": True,
+                      "text": "the room air is damp: humidity above the band with nothing more to give - drying is slower"}],
         "drying1Hours": values["d1_hours"], "drying2GoalPct": values["d2_goal"], "recipe": recipe(),
     }
 
@@ -146,28 +161,31 @@ def now_state():
 def tech_state():
     n = now_state()
     return {
-        "version": "1.1.0", "built": "Nov 23 2026 10:12:41", "chip": "ESP32-D0WD-V3", "chipRev": 3, "cpuMHz": 240,
+        "version": "1.2.0", "built": "Nov 26 2026 10:12:41", "chip": "ESP32-D0WD-V3", "chipRev": 3, "cpuMHz": 240,
         "flashMB": 16, "psramKB": 2048, "heapKB": 171, "heapMinKB": 142, "uptimeS": n["uptimeS"],
         "restart": "power on", "mode": box["mode"], "ip": "192.168.1.57", "rssi": -63, "channel": 6,
         "fsUsedKB": 412, "fsTotalKB": 9984, "batchNo": 3,
         "sensor": "OK", "tempC": n["tempC"], "rh": n["rh"], "avgTempC": 27.38, "aimC": n["aimC"],
+        "baseAimC": values["d2_aim"], "aimShift": n["aimShift"],
         "piError": 0.12, "piP": 2.4, "piI": 43.6, "piOut": 46.0, "piCeiling": 100, "piKp": values["kp"],
         "piTiS": values["ti"] * 60,
-        "heaterAsked": box["heater"], "heaterEffective": box["heater"], "heaterApplied": box["heater"],
-        "heaterLimit": 100, "heaterPinOn": random.random() < box["heater"] / 100, "heaterBlock": None,
-        "topUsedS": 0, "topMaxS": values["top_min"] * 60, "topHeld": False,
-        "highUsedS": 120, "highMaxS": values["high_min"] * 60, "highHeld": False,
+        "heaterAsked": box["heater"], "heaterApplied": box["heater"],
+        "heaterPinOn": random.random() < box["heater"] / 100, "heaterBlock": None,
+        "heaterAvg": 71, "flatOut": False, "spare": True,
         "fanPct": box["fan"], "fanRpm": n["fanRpm"], "fanRawRpm": n["fanRpm"] + 12, "fanStalled": False,
         "fanMin": values["d2_fanmin"], "fanMax": 100, "rhLow": n["rhLow"], "rhHigh": n["rhHigh"],
         "avgRh": 52.8, "rhTrend": 0.6, "fanUpStep": 4, "fanDownStep": int(values["fan_step"]),
-        "dryCapOn": False, "dryCapPct": 100, "fanDecision": "too damp and still climbing: up faster",
+        "dryCapOn": False, "dryCapPct": 100, "heatCapOn": True, "heatCapPct": 34, "waterGm3": 14.2,
+        "fanDecision": "too damp, heater has room: aim warmer",
         "scaleStatus": "OK", "scaleCalibrated": True, "scaleRaw": 154210, "scaleZero": -96512,
         "gramsPerCount": 0.010042, "nowG": n["nowG"], "startG": START_G, "startTempC": 23.4,
         "lossPct": n["lossPct"], "integrityPts": 0.6, "grade": "G", "byWeight": True,
+        "plateauPct": n["plateauPct"], "plateauTauH": n["plateauTauH"], "etaTargetH": n["etaTargetH"],
+        "lossPerDay": 3.4, "goalHigh": False,
         "phase": "DRYING 2", "dryingPhase": "DRYING 2", "profile": "MEDIUM", "targetPct": values["loss_med"],
         "batchHours": n["batchHours"], "phaseHours": n["batchHours"] - 12, "speed": 1,
         "startStep": "-", "startPrompt": "", "stillBlocks": 0, "stillSpread": None, "stillWaitS": 0,
-        "doorSwitchOn": box["door_on"], "doorShut": True, "fault": 0, "warnings": ["RH_HIGH"],
+        "doorSwitchOn": box["door_on"], "doorShut": True, "fault": 0, "warnings": ["AIR_DAMP"],
         "phoneOn": True, "phoneSent": 7, "phoneFailed": 0, "phoneDropped": 0, "phoneWaiting": 0, "phoneLast": 200,
     }
 

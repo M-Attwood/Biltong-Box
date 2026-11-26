@@ -68,7 +68,7 @@ constexpr const char DASHBOARD_PAGE[] = R"HTML(<!doctype html>
         <div class="key"><span><i style="background:var(--meat)"></i>lost</span><span><i style="background:var(--muted)"></i>target</span><span><i style="background:var(--meat);opacity:.5"></i>forecast</span></div></div>
       <div id="cLoss"></div>
     </div>
-    <p class="chart-cap" id="lossCap">The shaded bands are the drying phases. The forecast is a straight line through the last 6 hours; drying slows as it goes, so treat it as "about".</p>
+    <p class="chart-cap" id="lossCap">The shaded bands are the drying phases. The dashed forecast is the box's drying curve: the weight heads for a floor set by the air, so drying slows as it goes. It needs about a day of data, and it's a forecast, not a promise.</p>
   </section>
 
   <section>
@@ -158,7 +158,12 @@ async function poll() {
 
 function render() {
   const n = now, drying = DRYING.includes(n.dryingPhase);
-  const realLeftH = fit && fit.etaH > 0 ? fit.etaH / (n.speed || 1) : null;   // bench speed-up runs the batch clock fast
+  // How long to go: the box's drying curve (v1.2.0) once it has one, else the
+  // straight line through the last 6 h. Bench speed-up runs the batch clock fast.
+  const curve = n.plateauPct != null && n.plateauTauH != null;
+  const leftH = curve ? n.etaTargetH : (fit && fit.etaH > 0 ? fit.etaH : null);
+  const realLeftH = leftH != null ? leftH / (n.speed || 1) : null;
+  const outOfReach = curve && n.etaTargetH == null;   // the curve heads for less than the target
 
   $('tag').textContent = `${n.mode} · ${n.speed > 1 ? 'bench speed x' + n.speed : 'biltong.local'}`;
   if (n.version) $('ver').textContent = 'Droog v' + n.version;
@@ -177,8 +182,10 @@ function render() {
   else if (n.phase === 'DONE') lede = `Done: ${fmt(n.lossPct, 1, ' %')} lost after ${duration(n.batchHours)}. The fan keeps the air moving until you unload.`;
   else if (n.phase === 'PAUSED') lede = 'The door is open, so drying is paused and the heater is off. Shut it and it carries on where it left off.';
   else if (n.phase === 'FAULT') lede = n.faultText + '.';
-  else lede = `Holding ${fmt(n.aimC, 1, ' °C')} and ${n.rhLow}–${n.rhHigh} % humidity.` +
-              (realLeftH != null ? ` About ${duration(realLeftH)} to go: done around ${clock(realLeftH)}.` : '');
+  else lede = (n.aimC == null ? `Room temperature and ${n.rhLow}–${n.rhHigh} % humidity.`
+                              : `Holding ${fmt(n.aimC, 1, ' °C')} and ${n.rhLow}–${n.rhHigh} % humidity.`) +
+              (outOfReach ? ` In this air it's heading for about ${n.plateauPct.toFixed(0)} % lost (target ${n.targetPct} %): it finishes when drying stalls.`
+               : realLeftH != null ? ` About ${duration(realLeftH)} to go: done around ${clock(realLeftH)}.` : '');
   $('lede').textContent = lede;
 
   $('sAir').textContent  = fmt(n.tempC, 1, '°');
@@ -197,15 +204,17 @@ function render() {
   $('rLost').textContent   = fmt(n.lossPct, 0, ' %');
   $('bar').style.width = n.lossPct == null ? '0' : Math.min(100, n.lossPct / n.targetPct * 100) + '%';
   $('barL').textContent = n.lossPct == null ? `target ${n.targetPct} %` : `${n.lossPct.toFixed(1)} % of ${n.targetPct} % target`;
-  $('barR').textContent = realLeftH != null ? 'done ≈ ' + clock(realLeftH) : (n.byWeight ? '' : 'on time');
+  $('barR').textContent = realLeftH != null ? 'done ≈ ' + clock(realLeftH)
+                        : outOfReach ? `heading for ~${n.plateauPct.toFixed(0)} %` : (n.byWeight ? '' : 'on time');
   $('pNote').innerHTML =
-      `<span>Heater <b>${n.heaterPct} %</b>${n.heaterBlocked ? ' (blocked: ' + n.heaterBlock + ')' : n.heaterLimit < 100 ? ' (held ≤ ' + n.heaterLimit + ' %)' : ''}</span>` +
+      `<span>Heater <b>${n.heaterPct} %</b>${n.heaterBlocked ? ' (blocked: ' + n.heaterBlock + ')'
+        : n.aimShift ? ` (aim ${n.aimShift > 0 ? '+' : ''}${n.aimShift.toFixed(1)} °C: ${n.aimShift > 0 ? 'too damp' : 'too dry'})` : ''}</span>` +
       `<span>Fan <b>${n.fanPct} %</b> ${n.fanRpm} rpm</span><span>Door <b>${n.door}</b></span><span>Wi-Fi <b>${n.rssi} dBm</b></span>`;
 
   // ---- faults and warnings ----
   let a = '';
   if (n.fault) a += `<div class="alert fault"><b>FAULT ${n.fault}</b>${n.faultText}.</div>`;
-  for (const w of n.warnings) a += `<div class="alert"><b>${w.name}</b>${w.text}</div>`;
+  for (const w of n.warnings) a += `<div class="alert${w.notice ? ' note' : ''}"><b>${w.name}</b>${w.text}</div>`;
   $('alerts').innerHTML = a;
 
   drawPhases();
@@ -234,11 +243,17 @@ async function loadLog(name) {
   logName = name; logAt = Date.now();
   try {
     const text = await (await fetch('/log?file=' + name, {cache: 'no-store'})).text();
-    rows = text.trim().split('\n').slice(1).map(line => {
+    // Read the columns by NAME: v1.2.0 added some, and older logs don't have them.
+    const lines = text.trim().split('\n');
+    const head = lines[0].split(',');
+    const at = name => head.indexOf(name);                    // -1 = not in this log
+    const col = {s: at('batch_s'), phase: at('phase'), t: at('temp_c'), aim: at('aim_c'), rh: at('rh_pct'),
+                 g: at('weight_g'), fan: at('fan_pct'), heat: at('heater_pct'), loss: at('loss_pct'), note: at('note')};
+    rows = lines.slice(1).map(line => {
       const c = line.split(',');
-      const num = i => (c[i] === undefined || c[i] === '') ? null : +c[i];   // empty cell -> null (a gap)
-      return {h: +c[0] / 3600, phase: c[1], t: num(2), rh: num(3), g: num(4),
-              fan: num(5), heat: num(6), loss: num(7), note: c[9] || ''};
+      const num = i => (i < 0 || c[i] === undefined || c[i] === '') ? null : +c[i];   // empty cell -> null (a gap)
+      return {h: +c[col.s] / 3600, phase: c[col.phase], t: num(col.t), aim: num(col.aim), rh: num(col.rh), g: num(col.g),
+              fan: num(col.fan), heat: num(col.heat), loss: num(col.loss), note: c[col.note] || ''};
     }).filter(r => !isNaN(r.h));
   } catch (e) { rows = []; }
   fit = fitRate();
@@ -380,7 +395,21 @@ function drawCharts() {
   const lines = [{pts: loss, colour: 'var(--meat)', width: 2.5}];
   const marks = [];
   const last = [...rows].reverse().find(r => r.loss != null);
-  if (fit && fit.etaH > 0 && now.phase !== 'DONE') {
+  const plateau = now && now.plateauPct != null && now.plateauTauH != null && last && now.phase !== 'DONE';
+  if (plateau) {
+    // The box's curve: loss heads for the plateau, exp(-t/tau) of the way left each hour.
+    const p = now.plateauPct, tau = now.plateauTauH;
+    const span = now.etaTargetH != null ? Math.max(now.etaTargetH, 1) : Math.min(2 * tau, 96);
+    const pts = [];
+    for (let i = 0; i <= 40; i++) {
+      const dh = span * i / 40;
+      pts.push([last.h + dh, p - (p - last.loss) * Math.exp(-dh / tau)]);
+    }
+    x1 = last.h + span;
+    lines.push({pts, colour: 'var(--meat)', width: 2, dash: '5 5', opacity: .55});
+    if (now.etaTargetH != null) marks.push({x: x1, y: target, label: 'done ≈ ' + clock(now.etaTargetH / (now.speed || 1))});
+    else marks.push({x: x1, y: pts[pts.length - 1][1], label: `heading for ~${p.toFixed(0)} %`});
+  } else if (fit && fit.etaH > 0 && now.phase !== 'DONE') {
     x1 = fit.lastH + fit.etaH;
     lines.push({pts: [[fit.lastH, fit.lastLoss], [x1, target]], colour: 'var(--meat)', width: 2, dash: '5 5', opacity: .55});
     marks.push({x: x1, y: target, label: 'done ≈ ' + clock(fit.etaH / (now.speed || 1))});
@@ -398,7 +427,9 @@ function drawCharts() {
   // ---- climate: temperature with its aim, humidity with its band ----
   const recipe = {};
   for (const p of (now && now.recipe) || []) recipe[p.phase] = p;
-  const aimOf = r => recipe[r.phase] ? recipe[r.phase].tempC : null;   // null outside the drying phases: a gap
+  // The aim the box really used (v1.2.0 logs it, shift included); older logs: the recipe's.
+  // null outside the drying phases, or when a phase doesn't heat: a gap.
+  const aimOf = r => r.aim != null ? r.aim : (recipe[r.phase] && recipe[r.phase].tempC > 0 ? recipe[r.phase].tempC : null);
   const temp = thin(rows.map(r => [r.h, r.t]), npts);
   const aim  = thin(rows.map(r => [r.h, aimOf(r)]), npts);
   const tv = temp.filter(p => p[1] != null).map(p => p[1]).concat(aim.filter(p => p[1] != null).map(p => p[1]));
@@ -439,7 +470,7 @@ function drawPhases() {
     const time = i === at ? (p === 'DONE' ? 'now' : `${duration(ran[p] || 0)} so far`)
                : at > i ? `took ${duration(ran[p] || 0)}` : 'next';
     const rowsHtml = r
-      ? `<dt>Air</dt><dd>${r.tempC} °C</dd><dt>Humidity</dt><dd>${r.rhLow}–${r.rhHigh} %</dd>` +
+      ? `<dt>Air</dt><dd>${r.tempC > 0 ? (p === 'DRYING 1' ? 'at least ' : '') + r.tempC + ' °C' : 'room'}</dd><dt>Humidity</dt><dd>${r.rhLow}–${r.rhHigh} %</dd>` +
         `<dt>Fan</dt><dd>${r.fanMin}–${r.fanMax} %</dd><dt>Until</dt><dd>${until[p]}</dd>`
       : `<dt>Heater</dt><dd>off</dd><dt>Fan</dt><dd>low, keeps air moving</dd><dt>You</dt><dd>get a message</dd>`;
     return `<div class="ph ${state}"><div class="k">Phase ${i + 1} · ${time}</div><h3>${NAME[p]}</h3><dl>${rowsHtml}</dl></div>`;
@@ -448,16 +479,17 @@ function drawPhases() {
 
 // ===================== events and files =====================
 // A note holds event words (lower case: start, change ...) and then the active
-// warnings (UPPER_CASE), and the warnings repeat on every minute's row. So the
+// warnings (UPPER_CASE, always with an underscore - unlike MEDIUM in the start
+// note), and the warnings repeat on every minute's row. So the
 // events are: every event word, plus each warning the moment it comes on or off.
 function listEvents() {
   const ev = [];
   let before = new Set();
   for (const r of rows) {
     const words = r.note.split(' ').filter(w => w);
-    const warns = new Set(words.filter(w => /^[A-Z_]+$/.test(w)));
+    const warns = new Set(words.filter(w => /^[A-Z]+_[A-Z_]+$/.test(w)));
     const said  = words.filter(w => !warns.has(w));
-    if (said.length) ev.push([r.h, r.phase, said.join(' ')]);
+    if (said.length) ev.push([r.h, r.phase, said.join(' ').replace(/_/g, ' ')]);   // meat_off -> meat off
     for (const w of warns)  if (!before.has(w)) ev.push([r.h, r.phase, w + ' on']);
     for (const w of before) if (!warns.has(w))  ev.push([r.h, r.phase, w + ' off']);
     before = warns;

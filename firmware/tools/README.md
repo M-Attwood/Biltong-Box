@@ -10,6 +10,7 @@ They use two Pythons on your PC:
 | `make_fake_test.py` | your normal `python` | Makes fake test logs from a known box, to try or test the analysis |
 | `biltong_model.py` | (shared code) | The heat model and an exact copy of the firmware PI |
 | `analyse_batch.py` | your normal `python` | A finished batch's log: chart, per-phase numbers, the drying fit (where the weight is heading), weight steps, energy. `python tools/analyse_batch.py ../test_logs/batch_0005.csv --target 52` |
+| `climate_sim.py` | your normal `python` | Whole batches on a model of the box (heat, water, meat; calibrated on batch 1) with each firmware version's climate controller, in 4 rooms x 2 fans. `--check ../test_logs/batch_0005.csv` tests the meat model; `--plot --only 0,2,9 --out ../docs/images/controller_sim.png` draws the comparison. Its `Brain12` is a line-for-line copy of `ClimateControl::decideFan()`: change one, change both |
 
 ## The full loop
 

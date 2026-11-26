@@ -40,7 +40,7 @@ The box serves two pages on the home network at `http://biltong.local`, or at it
 
 - **The web server has its own FreeRTOS task on core 0.** Serving a 300 KB log never delays the heater window or the watchdog.
 - **Reading:** once a second `loop()` publishes a snapshot under a **mutex**, and the web task answers from its own copy.
-- **Changing:** the web task never changes anything itself. It puts a command on a **queue**, and `loop()` carries it out with the same functions as the keys and the button. So the interlocks, the time limits and the MANUAL time-out all still apply.
+- **Changing:** the web task never changes anything itself. It puts a command on a **queue**, and `loop()` carries it out with the same functions as the keys and the button. So the interlocks and the MANUAL time-out all still apply.
 - **The browser does the work:** all drawing and maths (the drying-rate fit and the forecast) happen in the browser, with no chart library. The brand fonts load in the background, and the pages work on the home Wi-Fi alone.
 
 ## Working on the pages without the box

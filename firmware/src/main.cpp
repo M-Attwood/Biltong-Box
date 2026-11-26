@@ -25,9 +25,10 @@
 // USB <-> buck swap; a long press stops it. When it's finished the screen says
 // so until a button press. Then plug in USB and fetch the log ('g').
 //
-// While drying, AUTO runs a PI loop on temperature (heater) and steps the fan to
-// keep humidity in the phase's band. If a target is out of reach it warns
-// (!TEMP_LOW etc. on the status line, and in the log) instead of pushing harder.
+// While drying, AUTO runs a PI loop on temperature (heater), and the climate
+// controller moves the fan and a small warm/cool shift of the aim together to
+// keep humidity in the phase's band (climate_control.h). If a target is out of
+// reach it says so (!TEMP_LOW etc. on the status line, and in the log).
 //
 // Phases end by weight (Progress): the start weight is taken ~3 min after START;
 // Drying 1 lasts 12 h, Drying 2 ends at 80 % of the profile's target loss,
@@ -39,9 +40,8 @@
 // Fan: off at boot (READY, AUTO). Its RPM is measured every second. If it's asked to spin
 // but doesn't -> FAULT 2 (red LED flashes twice); it recovers when it spins again.
 //
-// Heater: starts at 0 %. '+' / '-' change it in 10 % steps, up to 100 %. High heat
-// is time-limited (config.h): above 80 % for 10 min at most, above 60 % for 30 min
-// at most, then it's held lower while it recovers. It only runs while ALL the interlocks are happy: sensor
+// Heater: starts at 0 %. '+' / '-' change it in 10 % steps, up to 100 % - with no
+// time limits since v1.2.0. It only runs while ALL the interlocks are happy: sensor
 // OK, air below 35 C, fan proven spinning, door shut, no fault. Air at 35 C or more ->
 // FAULT 3 (three red flashes) until it cools below 33 C.
 //
@@ -183,6 +183,7 @@ AlertInputs alertInputs() {
   in.tempC       = climate.temperatureC();
   in.rh          = climate.humidity();
   in.warnings    = allWarnings();
+  in.plateauPct  = progress.plateauPct();
   return in;
 }
 
@@ -632,7 +633,7 @@ void handleSerialKeys() {
       case '+':
       case '=':   // same key as '+' without Shift
         heater.setPercent(heater.percent() + HEATER_KEY_STEP_PCT);
-        Serial.printf("Heater: set to %u %% (allowed right now: up to %u %%)\n", heater.percent(), heater.limitPct());
+        Serial.printf("Heater: set to %u %%\n", heater.percent());
         break;
       case '-':
         heater.setPercent(heater.percent() >= HEATER_KEY_STEP_PCT ? heater.percent() - HEATER_KEY_STEP_PCT : 0);
@@ -700,7 +701,11 @@ void handleClimateSensor() {
     // While drying, each reading is followed by what the brain aims for.
     const PhaseTargets* aim = control.targets();
     Serial.printf("%-6s |   Box: %5.2f C", modeName(), climate.temperatureC());
-    if (aim)                                        Serial.printf(" (aim %.1f)", aim->tempC);
+    if (aim && !isnan(control.aimC())) {
+      Serial.printf(" (aim %.1f", control.aimC());
+      if (fabsf(control.shiftC()) > 0.01f) Serial.printf(", shift %+.1f", control.shiftC());
+      Serial.print(")");
+    } else if (aim)                                 Serial.print(" (no heat)");
     else if (testRun.running() && !isnan(testRun.aimC())) Serial.printf(" (aim %.2f)", testRun.aimC());
     Serial.printf("   %5.1f %%RH", climate.humidity());
     if (aim) Serial.printf(" (%.0f-%.0f)", aim->rhLow, aim->rhHigh);
@@ -827,7 +832,7 @@ void handleControl() {
   }
 
   if (controlMode == ControlMode::Manual) control.takeOverFrom(heater.percent(), fan.percent());
-  control.update(batch, climate, heaterBlockReason() == nullptr, heater.limitPct());
+  control.update(batch, climate, heaterBlockReason() == nullptr);
   if (controlMode != ControlMode::Auto) return;   // MANUAL: the keys own the outputs
 
   // Only on a change: setPercent() rewrites the PWM, and for the fan a rise
@@ -901,12 +906,12 @@ void handleDashboard() {
   s.tempC       = climate.temperatureC();
   s.rh          = climate.humidity();
   if (const PhaseTargets* aim = control.targets()) {   // nullptr when not drying
-    s.aimC   = aim->tempC;
-    s.rhLow  = aim->rhLow;
-    s.rhHigh = aim->rhHigh;
+    s.aimC      = control.aimC();     // shift included; NAN if this phase doesn't heat
+    s.aimShiftC = control.shiftC();
+    s.rhLow     = aim->rhLow;
+    s.rhHigh    = aim->rhHigh;
   }
   s.heaterPct      = heater.appliedPercent();
-  s.heaterLimitPct = heater.limitPct();
   s.heaterBlock    = heaterBlockReason();
   s.heaterBlocked  = s.heaterBlock != nullptr && heater.percent() > 0;   // wants heat, isn't allowed
   s.fanPct         = fan.percent();
@@ -915,6 +920,9 @@ void handleDashboard() {
   s.nowG           = scale.grams();
   s.lossPct        = progress.lossPct();
   s.integrityPts   = progress.integrityPts();
+  s.plateauPct     = progress.plateauPct();
+  s.etaTargetH     = progress.etaTargetH();
+  s.plateauTauH    = progress.plateauTauH();
   s.grade          = progress.grade();
   s.byWeight       = progress.byWeight();
   s.door           = doorText();
@@ -935,14 +943,10 @@ void handleDashboard() {
   t.piKp            = pi.kp();
   t.piTiS           = pi.tiSeconds();
   t.heaterAsked     = heater.percent();
-  t.heaterEffective = heater.effectivePercent();
   t.heaterPinOn     = heater.isOn();
-  t.topUsedS        = heater.topBudget().usedS();
-  t.topMaxS         = heater.topBudget().maxS();
-  t.topHeld         = heater.topBudget().held();
-  t.highUsedS       = heater.highBudget().usedS();
-  t.highMaxS        = heater.highBudget().maxS();
-  t.highHeld        = heater.highBudget().held();
+  t.heaterAvg       = control.heaterAvg();
+  t.flatOut         = control.flatOut();
+  t.spare           = control.spare();
   t.fanRawRpm       = fan.rawRpm();
   t.fanStalled      = fan.stalled();
   t.avgRh           = control.avgRh();
@@ -951,10 +955,14 @@ void handleDashboard() {
   t.fanDownStep     = control.fanDownStep();
   t.dryCapOn        = control.dryCapOn();
   t.dryCapPct       = control.dryCapPct();
+  t.heatCapOn       = control.heatCapOn();
+  t.heatCapPct      = control.heatCapPct();
+  t.waterGm3        = climate.ok() ? absoluteHumidity(climate.temperatureC(), climate.humidity()) : NAN;
   t.fanDecision     = control.fanDecision();
   if (const PhaseTargets* aim = control.targets()) {
-    t.fanMin = aim->fanMinPct;
-    t.fanMax = aim->fanMaxPct;
+    t.fanMin   = aim->fanMinPct;
+    t.fanMax   = aim->fanMaxPct;
+    t.baseAimC = aim->tempC > 0.0f ? aim->tempC : NAN;
   }
   t.scaleStatus     = scale.status() == Scale::Status::Ok      ? "OK"
                     : scale.status() == Scale::Status::Missing ? "MISSING" : "STARTING";
@@ -963,6 +971,8 @@ void handleDashboard() {
   t.scaleZero       = scale.zero();
   t.gramsPerCount   = scale.gramsPerCount();
   t.startTempC      = batch.startTempC();
+  t.lossPerDay      = progress.lossPerDay();
+  t.goalHigh        = progress.goalHigh();
   t.phaseHours      = batch.phaseMs() / 3600000.0f;
   t.startStep       = startStepName();
   t.startPrompt     = startStepPrompt();
@@ -983,9 +993,7 @@ void handleDashboard() {
 // Changes asked for on the Under the hood page. The web task only queues
 // them (web_dashboard.h); they're carried out here, in loop(), with the same
 // functions the keys and the button use - so every rule still applies.
-void applySettings() {
-  heater.setLimits(live.heaterTopMin * 60.0f, live.heaterHighMin * 60.0f);
-}
+// (Settings take effect by themselves: everything reads `live`.)
 
 void handleWebCommands() {
   WebCmd c;
@@ -1015,11 +1023,9 @@ void handleWebCommands() {
         break;
       case T::Set:
         if (const char* why = Settings::set(c.index, c.value)) Serial.printf("Dashboard: setting refused - %s\n", why);
-        applySettings();
         break;
       case T::ResetSettings:
         Settings::resetAll();
-        applySettings();
         break;
     }
   }
@@ -1047,7 +1053,7 @@ void handleDisplay() {
   d.speed         = batch.speed();
   d.heaterPct     = heater.appliedPercent();
   d.heaterBlocked = heaterBlockReason() != nullptr && heater.percent() > 0;   // wants heat, isn't allowed
-  d.heaterLimitPct = heater.limitPct();
+  d.aimC          = control.aimC();
   d.fanPct        = fan.percent();
   d.fanRpm        = fan.rpm();
   d.mode          = modeName();
@@ -1084,16 +1090,13 @@ void setup() {
   Serial.printf("\n=== Droog v%s ===\n", FW_VERSION);
 
   // The tunable numbers (Under the hood page), saved in flash. Before anything
-  // reads them: the heater's time limits, the recipe, the PI gains.
+  // reads them: the recipe, the PI gains, the climate controller.
   Settings::begin();
-  applySettings();
   Serial.printf("Last restart: %s\n", Watchdog::lastResetReason());
   Serial.println("Mode: AUTO. Any fan/heater key = MANUAL, a = back to AUTO, p = control debug, s = bench speed-up");
   Serial.println("Keys: +/- = heater, x = heater off, 0-9/f = fan, t = tach debug, l/d = logs, h = watchdog test");
-  Serial.printf("Heater: up to %u %%, but above %u %% for %u min at most and above %u %% for %u min at most"
-                " (allowed right now: up to %u %%)\n",
-                HEATER_MAX_PCT, HEATER_HIGH_PCT, static_cast<unsigned>(lroundf(live.heaterTopMin)),
-                HEATER_SUSTAINED_PCT, static_cast<unsigned>(lroundf(live.heaterHighMin)), heater.limitPct());
+  Serial.printf("Heater: up to %u %%, no time limits; the %.0f C ceiling and the interlocks still apply\n",
+                HEATER_MAX_PCT, MAX_AIR_C);
   Serial.println("Scale keys: z = zero (EMPTY rack), c = calibrate (known mass on), w = raw view");
   Serial.println("Tests: u = heat step-up, q = quick, i = tune, v = check, g = send the last test log (or 5 quick presses in READY)");
   Serial.println("Reset: R twice = forget the saved batch and test, back to READY");
@@ -1182,8 +1185,11 @@ void loop() {
   values.weightG   = scale.grams();          // NAN (empty cell) until calibrated
   values.lossPct   = progress.lossPct();
   values.integrityPts = progress.integrityPts();
+  values.aimC      = control.aimC();         // NAN (empty) when the phase doesn't heat
+  values.fanRpm    = fan.rpm();
+  values.plateauPct = progress.plateauPct();
   values.warnings  = allWarnings();          // names go in the note column
-  values.event     = progress.takeLogNote();  // the zero check's result, once
+  values.event     = progress.takeLogNote();  // the zero check's result or a meat step, once
   batchLog.update(batch, values);
 
   // 5. Connections: last, and never in charge of anything above.

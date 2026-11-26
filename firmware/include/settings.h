@@ -7,9 +7,8 @@
 // away. Changes are saved to flash, so they survive a restart; "reset all"
 // brings the defaults back.
 //
-// What is NOT here, on purpose: the 35 C ceiling, the interlocks, the heater's
-// 60 / 80 / 100 % thresholds, the watchdog and the fault handling. Safety
-// can't be switched off from a web page.
+// What is NOT here, on purpose: the 35 C ceiling, the interlocks, the watchdog
+// and the fault handling. Safety can't be switched off from a web page.
 //
 // Only loop() changes `live` (Settings::set / reset). The web task asks for
 // changes through a queue (web_dashboard.h), never directly.
@@ -25,8 +24,8 @@ struct LiveSettings {
   float drying2GoalPct;          // Drying 2 ends at this % of the target loss
   float heaterKp;                // PI: % heat per C below the aim
   float heaterTiMin;             // PI: integral time, minutes
-  float heaterTopMin;            // heater time limit above 80 %, minutes
-  float heaterHighMin;           // heater time limit above 60 %, minutes
+  float aimShiftMaxC;            // the climate controller may shift the aim this far, +- C (v1.2.0)
+  float stallPtsPerDay;          // out of reach and losing less than this in 24 h = stalled (0 = never)
   float fanStepPct;              // fan controller: the smallest step
   float fanStepMaxPct;           // ...the biggest, after doubling
   float fanPeriodS;              // ...how often it decides (on that long's average)

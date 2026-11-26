@@ -6,11 +6,15 @@
 //   - when a warning comes on or goes off (step 7)
 //   - every LOG_PERIOD_MS while a batch is running (1 minute)
 //
-// Columns (fixed from day one; parts that aren't fitted yet are left empty):
-//   batch_s, phase, temp_c, rh_pct, weight_g, fan_pct, heater_pct, loss_pct, integrity_pt, note
-//   (loss_pct and integrity_pt were added in step 7)
+// Columns (v1.2.0 - read them by NAME: batch 1's file has the older set):
+//   batch_s, clock, phase, temp_c, aim_c, rh_pct, weight_g, fan_pct, fan_rpm,
+//   heater_pct, loss_pct, integrity_pt, plateau_pct, note
+//   clock        local time, "2026-11-26 14:05" (empty until the internet time arrives)
+//   aim_c        what the heater aimed for, the warm/cool shift included (empty: no heat)
+//   plateau_pct  where the drying curve is heading (empty: no forecast yet)
 // The note holds the event (start, change, ...) followed by any active
-// warnings, space-separated, e.g. "change TEMP_LOW RH_HIGH".
+// warnings, space-separated, e.g. "change TEMP_LOW AIR_DAMP". The start row
+// says the profile, its target and the start weight: "start MEDIUM 52% 1545g".
 //
 // When the flash gets full, the oldest batch files are deleted.
 // If the file system can't be used, logging switches itself off: the box
@@ -30,6 +34,9 @@ struct LogValues {
   float heaterPct = NAN;   // step 6
   float lossPct      = NAN;   // step 7: % of the start weight lost
   float integrityPts = NAN;   // step 7: +- points of % lost (how far to trust it)
+  float aimC         = NAN;   // v1.2.0: the heater's aim, shift included
+  float fanRpm       = NAN;   // v1.2.0
+  float plateauPct   = NAN;   // v1.2.0: where the drying curve is heading
   uint16_t warnings = 0;   // step 7: WARN_ bit flags (warnings.h)
   const char* event = nullptr;   // a one-off note (the zero check): written as its own row
 };

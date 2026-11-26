@@ -153,12 +153,27 @@ void PhoneAlerts::checkWarnings(const AlertInputs& in, Ntfy& ntfy) {
     if (!(fresh & bit)) continue;
 
     // The same warning flickering on and off shouldn't buzz you every time.
+    // A notice (warnings.h): once a batch is enough - nothing to fix.
     const bool sentBefore = warnSentOnce_ & bit;
+    if (sentBefore && (bit & WARN_NOTICES)) continue;
     if (sentBefore && now - warnSentMs_[i] < ALERT_WARNING_REPEAT_MS) continue;
 
     char title[48];
-    snprintf(title, sizeof(title), "Biltong warning: %s", WARN_NAME[i]);
-    ntfy.send(title, WARN_TEXT[i], Priority::Default, "warning");
+    if (bit & WARN_NOTICES) {
+      snprintf(title, sizeof(title), "Biltong note: %s", WARN_NAME[i]);
+      if (bit == WARN_GOAL_HIGH && !isnan(in.plateauPct)) {
+        char body[160];   // with the numbers: they're the point of this one
+        snprintf(body, sizeof(body), "In this air the meat is heading for about %.0f %% lost; the target is %u %%. "
+                 "It'll finish when drying stalls (or drier, warmer air would get it there).",
+                 in.plateauPct, profileLoss(in.profile));
+        ntfy.send(title, body, Priority::Low, "information_source");
+      } else {
+        ntfy.send(title, WARN_TEXT[i], Priority::Low, "information_source");
+      }
+    } else {
+      snprintf(title, sizeof(title), "Biltong warning: %s", WARN_NAME[i]);
+      ntfy.send(title, WARN_TEXT[i], Priority::Default, "warning");
+    }
     warnSentOnce_ |= bit;
     warnSentMs_[i] = now;
   }

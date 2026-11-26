@@ -42,6 +42,14 @@ Made with `python tools/analyse_batch.py ../test_logs/batch_0005.csv --target 52
 8. **Energy.** The heater used 2.6 kWh, about $0.80.
 9. **What the log couldn't tell.** It has no clock time (day or night?), no room temperature or humidity, no profile or target, and no heater "asked vs allowed" or fan rpm.
 
+## Corrections (2026-11-26, after a closer look)
+
+- **How the batch ended.** The strip taken off made the weighing POOR (the 152 g step counted against integrity). After 30 min the timed rule took over, and Finishing's 18 h were already up, so the box said DONE. Same cause, a different path than "% lost passed 52 %".
+- **"52 % was never reachable" was too strong.** Refitting the curve on sliding 24–36 h windows puts the floor anywhere from ~47.5 % to ~51 % as the room changed. The fair version: it was heading for roughly 48–51 %, so 52 % was at the edge, and days away. A one-curve fit before ~50 h says little (the first fits said 62–76 %).
+- **The fan.** At 71 h the fan dropped from 50 % to 22 % and back to 40 %, and the water in the air stayed at 13.6 g/m³. The fan barely moved the humidity; the heat and the room air set it.
+
+All of the firmware items below are in v1.2.0 (see [CHANGELOG](../CHANGELOG.md)).
+
 ## Where to improve
 
 **Firmware**

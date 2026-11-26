@@ -5,9 +5,14 @@
 #include "config.h"
 #include "watchdog.h"
 #include "warnings.h"
+#include "profile.h"
+#include "settings.h"
+#include <time.h>
 
 namespace {
-constexpr const char* CSV_HEADER = "batch_s,phase,temp_c,rh_pct,weight_g,fan_pct,heater_pct,loss_pct,integrity_pt,note\n";
+constexpr const char* CSV_HEADER =
+    "batch_s,clock,phase,temp_c,aim_c,rh_pct,weight_g,fan_pct,fan_rpm,heater_pct,loss_pct,integrity_pt,plateau_pct,note\n";
+constexpr time_t CLOCK_SET_AFTER = 1700000000;   // before Nov 2023 = the internet time hasn't arrived
 }  // namespace
 
 void BatchLog::begin() {
@@ -43,7 +48,12 @@ void BatchLog::update(const Batch& batch, const LogValues& values) {
     }
   } else if (prevDisplay_ == Batch::Phase::Ready && display != Batch::Phase::Ready) {
     startNewFile();
-    writeRow(batch, values, "start");
+    // The start row says what this batch is, so a log can be read on its own.
+    char note[48];
+    const uint8_t p = profileIndex(batch.profile());
+    if (isnan(batch.startWeightG())) snprintf(note, sizeof(note), "start %s %u%% no_weight", PROFILE_NAME[p], profileLoss(batch.profile()));
+    else snprintf(note, sizeof(note), "start %s %u%% %.0fg", PROFILE_NAME[p], profileLoss(batch.profile()), batch.startWeightG());
+    writeRow(batch, values, note);
   } else if (display == Batch::Phase::Ready && prevDisplay_ != Batch::Phase::Ready) {
     // Back to READY: from a running batch that's a STOP. (From DONE it's just
     // the "done" being acknowledged - DONE was already logged.)
@@ -91,14 +101,21 @@ void BatchLog::startNewFile() {
 
 void BatchLog::writeRow(const Batch& batch, const LogValues& v, const char* note) {
   // Build the line in memory first, then write it in one go.
-  // 256 bytes: the longest row (every warning on, all 10 names) is about 190.
-  char line[256];
-  int n = snprintf(line, sizeof(line), "%lu,%s",
-                   static_cast<unsigned long>(batch.batchMs() / 1000),
+  // 320 bytes: the longest row (every warning on, all 11 names, a long note) is about 260.
+  char line[320];
+  char clock[20] = "";
+  const time_t now = time(nullptr);
+  if (now > CLOCK_SET_AFTER) {
+    struct tm local;
+    localtime_r(&now, &local);
+    strftime(clock, sizeof(clock), "%Y-%m-%d %H:%M", &local);
+  }
+  int n = snprintf(line, sizeof(line), "%lu,%s,%s",
+                   static_cast<unsigned long>(batch.batchMs() / 1000), clock,
                    Batch::phaseName(batch.phase()));
 
-  const float   vals[]     = { v.tempC, v.rh, v.weightG, v.fanPct, v.heaterPct, v.lossPct, v.integrityPts };
-  const uint8_t decimals[] = { 1,       1,    0,         0,        0,           2,         2              };
+  const float   vals[]     = { v.tempC, v.aimC, v.rh, v.weightG, v.fanPct, v.fanRpm, v.heaterPct, v.lossPct, v.integrityPts, v.plateauPct };
+  const uint8_t decimals[] = { 1,       1,      1,    0,         0,        0,        0,           2,         2,              1            };
   for (uint8_t i = 0; i < sizeof(vals) / sizeof(vals[0]); i++) {
     if (isnan(vals[i])) n += snprintf(line + n, sizeof(line) - n, ",");              // empty cell
     else                n += snprintf(line + n, sizeof(line) - n, ",%.*f", decimals[i], vals[i]);

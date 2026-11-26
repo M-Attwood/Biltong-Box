@@ -10,7 +10,8 @@
 #include "batch.h"
 
 struct PhaseTargets {
-  float   tempC;         // air temperature the heater aims for
+  float   tempC;         // air temperature the heater aims for (0 = this phase doesn't heat).
+                         // The climate controller may shift it a little (climate_control.h)
   float   rhLow;         // humidity band: below this the fan slows down (too dry = case-hardening)
   float   rhHigh;        //                above this the fan speeds up (too damp)
   uint8_t fanMinPct;     // the fan never goes below this in the phase...
@@ -25,6 +26,9 @@ struct PhaseTargets {
 // showed phase 1 drips a lot and the air stays damp; the fan controller's dry
 // cap (climate_control.h), not a fixed ceiling, is what guards against
 // case-hardening.
+// Drying 1's 23 C is a FLOOR: it only heats a room colder than that (batch 1's
+// room was warmer, so its heater stayed off), and it never warns "too warm".
+// The simulation (tools/climate_sim.py) found the floor helps in cooler rooms.
 //                                 temp   rhLow  rhHigh  fanMin fanMax fanStart
 constexpr PhaseTargets RECIPE_DRYING1   { 23.0f, 50.0f, 60.0f,   20,   100,    30 };  // surface dry
 constexpr PhaseTargets RECIPE_DRYING2   { 27.5f, 40.0f, 50.0f,   20,   100,    25 };  // main drying

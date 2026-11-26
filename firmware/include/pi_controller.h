@@ -29,10 +29,6 @@ public:
   // Make the NEXT update() carry on smoothly from this output ("bumpless").
   void startFrom(float output);
 
-  // Move the top limit while running: the heater's time limits lower it to
-  // 80 % or 60 % for a while. Anti-windup then works against the REAL limit.
-  void setOutMax(float outMax);
-
   // New gains while running (the Under the hood page). Bumpless: the integral
   // is adjusted so the output doesn't jump just because Kp changed.
   void setTuning(float kp, float tiSeconds);
@@ -51,7 +47,7 @@ private:
   float       kp_;                   // not const: the Under the hood page can retune them
   float       ti_;
   const float outMin_;
-  float       outMax_;          // not const: the heater's time limits move it (setOutMax)
+  const float outMax_;
 
   float integral_    = 0.0f;
   float error_       = 0.0f;

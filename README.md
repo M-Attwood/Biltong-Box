@@ -7,7 +7,7 @@
   <img alt="C++" src="https://img.shields.io/badge/C%2B%2B-Arduino--ESP32-1E1A18?style=flat-square&logo=cplusplus">
   <img alt="PlatformIO" src="https://img.shields.io/badge/build-PlatformIO-C27F1F?style=flat-square&logo=platformio&logoColor=white">
   <img alt="FreeRTOS" src="https://img.shields.io/badge/RTOS-FreeRTOS-3A68A8?style=flat-square">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.1.0-4C7A38?style=flat-square">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.2.0-4C7A38?style=flat-square">
   <a href="LICENSING.md"><img alt="License: GPL v3 or commercial" src="https://img.shields.io/badge/license-GPL%20v3%20%7C%20commercial-675E58?style=flat-square"></a>
 </p>
 
@@ -26,7 +26,7 @@ You hang the meat, pick wet, medium or dry, and hold the button. The box then:
 | | |
 |---|---|
 | **8,600+ lines of C++** in 26 firmware modules | **3 FreeRTOS tasks** plus a 10 kHz timer interrupt |
-| **2 control loops:** a PI loop for temperature, an adaptive controller for humidity | **5 independent safety layers** on the heater |
+| **Coupled climate control:** a PI loop for temperature, and a controller that moves the fan and the aim together | **4 independent safety layers** on the heater |
 | **24-bit load cell** with drift, jump and temperature correction | **TLS-secured** push notifications, and a web dashboard served by the box |
 | **3,200 lines of Python** tooling: model fitting, PI tuning, test analysis, a mock server | **First real batch** running on box 1 (v1.0.0) |
 
@@ -67,13 +67,13 @@ A second page shows every number the firmware is working with, and lets you driv
 
 - **Controls:** AUTO / MANUAL, heater and fan sliders, and the door switch.
 - **Live internals:**
-  - the PI terms and its moving ceiling
-  - the heater's time-limit buckets
+  - the PI terms, and the climate controller's state: aim shift, heat and dry caps, its last decision
+  - the drying-curve forecast
   - the fan controller's trend, step size and dry cap
   - the scale's raw counts and integrity grade
   - the batch start's state machine
   - the system: memory, Wi-Fi, notifications and storage
-- **24 tunable settings,** range-checked on the device, saved to flash and logged when changed. The recipe, PI gains, heater time limits and fan controller are all adjustable. The safety layers are not.
+- **24 tunable settings,** range-checked on the device, saved to flash and logged when changed. The recipe, PI gains and climate controller are all adjustable. The safety layers are not.
 
 <p align="center"><img src="docs/images/hood-settings.png" alt="Editable settings, grouped and range-checked" width="100%"></p>
 
@@ -126,29 +126,31 @@ flowchart TB
 
 ### The control system
 
-<p align="center"><img src="docs/images/control-loops.png" alt="Two control loops: a PI temperature loop through time limits and interlocks to the heater, and an adaptive humidity controller to the fan" width="100%"></p>
+<p align="center"><img src="docs/images/control-loops.png" alt="The control system: a PI temperature loop through the interlocks to the heater, and a climate brain that moves the fan and a warm/cool shift of the aim together" width="100%"></p>
 
 - **Temperature:** a PI controller, lambda-tuned from a measured step response.
   - It runs every 10 s on a 10 s average and drives the heater through a 2-second time-proportioning window.
-  - **Anti-windup** follows a *moving* ceiling: the heater's time limits lower the maximum to 80 % or 60 % for a while, and the integral never winds up against them.
+  - **Anti-windup**, and no heater time limits since v1.2.0: in batch 1 they held the heater at 60 % for most of Drying 2.
   - AUTO ↔ MANUAL switching and live retuning are **bumpless**.
-- **Humidity:** an adaptive stepper on the 2-minute average **and its trend**.
-  - While humidity keeps climbing, the fan's step doubles (2 → 4 → 8 → 16 %).
-  - When the air turns too dry it backs off and sets a **dry cap** until the humidity recovers. Fast, dry air is what case-hardens biltong, so this cap, rather than a fixed ceiling, is the guard.
-- **Coupling:** temperature has priority. The fan won't speed up for humidity while the heater is flat out and the air is still cold.
+- **Humidity, decided with the heater (v1.2.0).** Warm air holds more water, and more air also carries heat out. So every 2 minutes **one** move:
+  - **too damp:** aim warmer if the heater has room; **less** air if it's flat out (the fan was only cooling the box: checked, and undone if it made things damper); otherwise more air.
+  - **too dry:** less air with a **dry cap** (fast, dry air case-hardens), then aim cooler.
+- **Designed from data, tested before the box:** batch 1's log, and a model of the box that reproduces batch 1's weight to 4.5 g rms ([details](docs/control-system.md#tested-before-the-box)). Over 8 room/fan cases it reaches 45 % lost **~20 h sooner** than batch 1's firmware.
+- **A drying-curve forecast** (`floor + A·e^(−t/τ)`, fitted hourly) gives "done around", and says early when the target is out of reach in this air.
 - **Out-of-reach detection:** warnings such as "heater at its limit, air still too cold" are raised with time hysteresis, so a slow batch always has a stated reason.
 
 ### Safety engineering
 
-No mains voltage enters the box. The 60 W heater sits behind five independent layers:
+No mains voltage enters the box. The 60 W heater sits behind four independent layers:
 
 | # | Layer | Protects against |
 |---|---|---|
 | 1 | 10 kΩ pull-down on the MOSFET input | MCU booting, crashed, flashing or unplugged → heater **off** |
 | 2 | Interlocks that need **positive proof**: sensor OK, fan measured ≥ 200 rpm, door shut, no fault | No airflow, blind control, door open |
 | 3 | 35 °C air ceiling with 2 °C hysteresis → FAULT 3 | Cooking the meat |
-| 4 | Leaky-bucket time limits: above 80 % for 10 min, above 60 % for 30 min, **kept in RTC memory** so a reboot can't reset them | Heat building up at the pads and the plastic tub |
-| 5 | Task watchdog (5 s) and a 10 A breaker | A frozen loop, a short circuit |
+| 4 | Task watchdog (5 s) and a 10 A breaker | A frozen loop, a short circuit |
+
+The heater's time limits (v1.0–v1.1) are gone: batch 1 showed them crippling the heating. A bimetal thermal cut-off on the pad plate is planned for box 2.
 
 When the hardware fails, it fails safe:
 - **The board crashes:** the heater goes **off** and the fan goes to **full speed**, using the fan's own pull-up. Both are deliberate.
@@ -337,6 +339,7 @@ For Wi-Fi and phone alerts, create `firmware/include/secrets.h` yourself. It's i
 |---|---|
 | **1.0.0** | Box 1, the first real batch |
 | **1.1.0** | No fixed fan ceiling, an adaptive humidity controller, the Under the hood page with live settings |
+| **1.2.0** | From batch 1: no heater time limits, heat and air decided together, meat taken off handled, the drying-curve forecast, a richer log |
 | **2.0.0** | The next box, built on what box 1 taught (below) |
 
 See [CHANGELOG.md](CHANGELOG.md) for the details.

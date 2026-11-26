@@ -5,7 +5,7 @@
 
 // What a step does with the heater.
 enum class TestKind : uint8_t {
-  Share,     // open loop: heat at a SHARE of HEATER_SUSTAINED_PCT (level 0.0 - 1.0)
+  Share,     // open loop: heat at a SHARE of HEATER_MAX_PCT (level 0.0 - 1.0)
   Percent,   // open loop: heat at exactly `level` %, never above HEATER_MAX_PCT
   Aim,       // closed loop: the PI holds base + level x the box's reach
 };
@@ -76,8 +76,8 @@ uint8_t buildRamp() {
 
 constexpr uint32_t MINUTE_MS = 60000UL;
 
-// How far the heater can lift the box with no time limit, in C.
-float reachC() { return BOX_LIFT_AT_100PCT_C * HEATER_SUSTAINED_PCT / 100.0f; }
+// How far the heater can lift the box at full heat, in C.
+float reachC() { return BOX_LIFT_AT_100PCT_C * HEATER_MAX_PCT / 100.0f; }
 
 // What's saved to flash so a test survives a reboot. Same idea as BatchStore:
 // fixed-size fields, and a version number so an old layout is never misread.
@@ -158,15 +158,14 @@ bool TestRun::start(Program p) {
   char settings[128];
   snprintf(settings, sizeof(settings),
            "# biltong test,program=%s,heater_cap=%u,kp=%.2f,ti_s=%.0f,lift_at_100=%.2f",
-           programName(), HEATER_SUSTAINED_PCT, live.heaterKp, live.heaterTiMin * 60.0f, BOX_LIFT_AT_100PCT_C);
+           programName(), HEATER_MAX_PCT, live.heaterKp, live.heaterTiMin * 60.0f, BOX_LIFT_AT_100PCT_C);
   if (!log_.open(settings)) {
     Serial.println("TEST: can't open a log file - not started");
     return false;
   }
 
   Serial.printf("TEST: %s test started - %u steps, %.1f h\n", programName(), count_, totalMin / 60.0f);
-  Serial.printf("TEST: full-heat steps run at %u %% - the most with no time limit - so the limits never cut in\n",
-                HEATER_SUSTAINED_PCT);
+  Serial.printf("TEST: full-heat steps run at %u %%\n", HEATER_MAX_PCT);
 
   pi_.setTuning(live.heaterKp, live.heaterTiMin * 60.0f);   // the check test checks the LIVE gains
   state_        = State::Running;
@@ -317,7 +316,7 @@ void TestRun::enterStep(uint8_t i) {
   } else {
     aimC_ = NAN;
     if (s.kind == TestKind::Percent) heaterPct_ = static_cast<uint8_t>(min<long>(lroundf(s.level), HEATER_MAX_PCT));
-    else                             heaterPct_ = static_cast<uint8_t>(lroundf(s.level * HEATER_SUSTAINED_PCT));
+    else                             heaterPct_ = static_cast<uint8_t>(lroundf(s.level * HEATER_MAX_PCT));
     Serial.printf("TEST: step %u/%u '%s' - heater %u %%, fan %u %%, %u min\n",
                   stepNumber(), count_, s.name, heaterPct_, fanPct_, s.minutes);
   }

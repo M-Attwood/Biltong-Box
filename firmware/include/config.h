@@ -9,7 +9,9 @@
 // software change, third = a bug fix. Shown in the dashboard's footer.
 //   1.0.0  batch 1 (box 1)
 //   1.1.0  no fan ceiling, the adaptive fan controller, the Under the hood page
-constexpr const char* FW_VERSION = "1.1.0";
+//   1.2.0  from batch 1: no heater time limits, the heater and fan decide together
+//          (warm/cool shift, heat first), meat taken off, the drying-curve forecast
+constexpr const char* FW_VERSION = "1.2.0";
 
 // --- Door switch (Mini reed module, KY-021) ---
 // The reed sits on the tub's rim and the magnet on its lid, which is the door.
@@ -36,7 +38,7 @@ constexpr uint32_t SAVE_PERIOD_MS = 60000;   // 1 minute
 // --- Batch log (CSV files in flash) ---
 constexpr uint32_t LOG_PERIOD_MS      = 60000;        // a row every minute while running
 constexpr unsigned LOG_MAX_FILES      = 30;           // keep at most this many batches
-constexpr size_t   LOG_MIN_FREE_BYTES = 400 * 1024;   // room for one long batch (~5 days ≈ 300 KB)
+constexpr size_t   LOG_MIN_FREE_BYTES = 700 * 1024;   // room for one long batch (~5 days ≈ 550 KB at v1.2.0's row length)
 
 // --- Fan (Foxconn PVA080G12Q: 12 V 0.65 A, 4-pin PWM, about 900-4,600 rpm) ---
 constexpr uint8_t  FAN_PWM_CHANNEL         = 0;      // which of the ESP32's 16 PWM channels to use
@@ -49,28 +51,8 @@ constexpr uint32_t FAN_STALL_TIME_MS       = 5000;   // too slow for this long =
 
 // --- Heater (2 x 30 W pads on the MOSFET module) ---
 constexpr uint32_t HEATER_WINDOW_MS    = 2000;   // time-proportioning: ON for X % of every 2 s
-constexpr uint8_t  HEATER_MAX_PCT      = 100;    // full power is allowed - but only for a while (below)
+constexpr uint8_t  HEATER_MAX_PCT      = 100;    // full power, for as long as it's asked for (v1.2.0: no time limits)
 constexpr uint8_t  HEATER_KEY_STEP_PCT = 10;     // '+' / '-' change the heat by this much
-
-// Time limits on high heat (2026-11-22). Long stretches of high power build
-// heat up where the pads touch their mounting and the plastic tub, so:
-//   above 80 % (49-60 W): at most 10 min, then held at 80 %
-//   above 60 % (37-48 W): at most 30 min, then held at 60 %
-//   60 % and below (36 W or less - what the first heater design ran all day): no limit
-// Time above 80 % counts towards both limits. Recovering runs at half speed:
-// 10 min above 80 % needs 20 min at or below it before full power is allowed
-// again (and 30 min above 60 % needs 60 min). Measure the pad and tub surfaces
-// at full heat once it's in the box, and tune these to suit.
-constexpr uint8_t  HEATER_SUSTAINED_PCT  = 60;        // no time limit at or below this
-constexpr uint8_t  HEATER_HIGH_PCT       = 80;        // the short limit is for heat above this
-constexpr uint32_t HEATER_TOP_MAX_S      = 10 * 60;   // above HEATER_HIGH_PCT: at most this long
-constexpr uint32_t HEATER_HIGH_MAX_S     = 30 * 60;   // above HEATER_SUSTAINED_PCT: at most this long
-constexpr uint8_t  HEATER_RECOVER_SLOWER = 2;         // recovering takes this many times longer than using up
-
-// The compiler checks these make sense, and refuses to build if they don't.
-static_assert(HEATER_SUSTAINED_PCT < HEATER_HIGH_PCT && HEATER_HIGH_PCT < HEATER_MAX_PCT,
-              "heater limits: need HEATER_SUSTAINED_PCT < HEATER_HIGH_PCT < HEATER_MAX_PCT");
-static_assert(HEATER_TOP_MAX_S < HEATER_HIGH_MAX_S, "heater limits: the limit above 80 % must be the shorter one");
 
 // Air temperature limit. Above 35 C biltong starts to cook, so the heater is
 // blocked and FAULT 3 shows. It stays blocked until the air has cooled by the
@@ -105,29 +87,41 @@ constexpr float    HEATER_KP          = 20.0f;          // % heat per C below th
 constexpr float    HEATER_TI_S        = 15.0f * 60.0f;  // integral time: 15 min
 constexpr uint8_t  HEATER_PI_SAMPLES  = 10;             // one PI step per 10 samples = every 10 s
 
-// Fan humidity controller (v1.1.0). Every 2 min, on the 2-min average humidity
-// and its TREND (how far it moved since the last decision):
-//   above the band  -> fan up; while it keeps climbing the step doubles
-//                      (2 -> 4 -> 8 -> 16 %), back to 2 once it stops rising
-//   inside the band -> hold
-//   below the band  -> fan down (faster while it keeps falling), and a DRY CAP:
-//                      the fan can't go above it again until the humidity is
-//                      back over the middle of the band (dry air = case-hardening)
+// The humidity controller (v1.2.0, climate_control.h). Every 2 min, on that
+// 2 min's averages, it moves ONE of its two levers - the fan, or a shift of
+// the air's aim (warmer air holds more water) - with the heater in mind:
+//   too damp  1. heater has room to spare -> aim 0.5 C warmer
+//             2. heater flat out, air below its aim -> LESS air (heat first),
+//                checked: damper after the step -> undone, heat first rests
+//             3. otherwise -> more air (doubling while it keeps climbing)
+//   too dry   1. take back a warm shift  2. less air + a DRY CAP  3. aim cooler
+//   in band   hold; a shift drifts back to 0 from the safe side
+// Tested on a model of the box in 8 rooms (tools/climate_sim.py) before the box.
 // The steps and the period are defaults: the Under the hood page can change them.
 constexpr uint8_t  FAN_STEP_PCT        = 2;      // the smallest step, %
 constexpr uint8_t  FAN_STEP_MAX_PCT    = 16;     // the biggest, after doubling
 constexpr uint16_t FAN_STEP_SAMPLES    = 120;    // one decision per 120 samples = every 2 min, on their average
 constexpr float    FAN_TREND_RH        = 0.3f;   // moved more than this %RH since last time = "still climbing/falling"
-constexpr float    FAN_TEMP_PRIORITY_C = 0.5f;   // heater maxed AND this far below the aim: the fan may
-                                                 // not speed up for humidity (temperature comes first)
+constexpr uint8_t  HEATER_FLAT_OUT_PCT = 95;     // the heater's 2-min average at or above this = flat out...
+constexpr float    FLAT_OUT_BELOW_C    = 0.5f;   // ...and the air this far below its aim: more air only cools it
+constexpr uint8_t  HEATER_SPARE_PCT    = 85;     // the heater's average below this...
+constexpr float    AT_AIM_C            = 0.3f;   // ...with the air within this of its aim = room to spare
+constexpr float    AIM_SHIFT_STEP_C    = 0.5f;   // the warm/cool shift moves this much per decision
+constexpr float    AIM_SHIFT_MAX_C     = 2.0f;   // default for the setting: at most this far either way
+constexpr float    AIM_SHIFTED_MIN_C   = 18.0f;  // the shifted aim always stays inside these
+constexpr float    AIM_SHIFTED_MAX_C   = 30.0f;  // (35 C is the fault ceiling; biltong cooks well before)
+constexpr uint8_t  HEAT_FIRST_WAIT     = 3;      // decisions between heat-first steps (the heavy parts lag)
+constexpr uint8_t  HEAT_FIRST_REST     = 15;     // decisions heat-first rests after a step that didn't pay (30 min)
+constexpr float    HEAT_FIRST_WORSE_RH = 0.3f;   // damper than before the step by this = it didn't pay
 
 // Out-of-reach warnings (warnings.h). Judged on the averages every 2 min.
 // A condition must hold this long to raise its warning, and be gone this long to clear it.
 constexpr uint32_t WARN_ON_MS       = 30UL * 60UL * 1000UL;        // 30 min
 constexpr uint32_t WARN_OFF_MS      = 10UL * 60UL * 1000UL;        // 10 min
 constexpr uint32_t WARN_MOULD_ON_MS = 2UL * 60UL * 60UL * 1000UL;  // 2 h (PLAN section 4)
-constexpr float    WARN_TEMP_LOW_C  = 1.0f;    // this far below the aim with the heater at its limit
-constexpr float    WARN_TEMP_HIGH_C = 1.5f;    // this far above the aim with the heater off
+constexpr float    WARN_TEMP_LOW_C  = 1.0f;    // this far below the aim, heater flat out, fan at its minimum
+constexpr float    WARN_TEMP_HIGH_C = 2.0f;    // this far above the aim with the heater off (not in Drying 1:
+                                               // its aim is only a floor)
 constexpr float    WARN_MOULD_RH    = 80.0f;   // %RH
 
 // Weight progress (step 7). All on the BATCH clock, so the 's' speed-up
@@ -172,6 +166,22 @@ constexpr uint32_t WEIGHT_POOR_ON_MS       = 30UL * 60UL * 1000UL;  // integrity
 constexpr uint32_t WEIGHT_POOR_OFF_MS      = 30UL * 60UL * 1000UL;  // ...GOOD/FAIR this long -> weight rules again
 constexpr uint8_t  WEIGHT_FLOOR_PCT        = 50;    // weight can't end Drying 2 / Finishing before this % of their timed hours
 constexpr uint8_t  SLOW_DRYING_PCT         = 150;   // goal still not reached after this % of the timed hours -> SLOW_DRYING
+// Meat taken off or hung on (v1.2.0): a step this big can't be drying (batch 1's
+// fastest was 20 g/h). Taken off: the start weight is scaled by after/before, so
+// "% lost" carries on for the meat still hanging. Hung on: its weight is added
+// to the start weight (it's fresh). Neither counts against integrity.
+constexpr float    MEAT_STEP_G             = 30.0f;
+// The drying-curve forecast (v1.2.0, progress.h): the weight heads for a FLOOR
+// that depends on the air: W = floor + A x exp(-t / tau). Fitted every hour to
+// the last PLATEAU_WINDOW_H hourly weights. Batch 1 showed it needs 24-36 h of
+// curve, and even then wanders +-2 points - so it's a forecast, never a verdict.
+constexpr uint8_t  PLATEAU_WINDOW_H        = 36;    // hourly weights used
+constexpr uint8_t  PLATEAU_MIN_H           = 24;    // fewer than this: no forecast yet
+constexpr float    PLATEAU_MARGIN_PT       = 1.5f;  // the floor this far under a goal = "out of reach"...
+constexpr uint8_t  PLATEAU_CONFIRM_FITS    = 3;     // ...in this many hourly fits running
+constexpr float    PLATEAU_TAU_SPAN        = 1.2f;  // a fit only counts if tau <= this x the hours it's fitted to
+constexpr float    STALL_PTS_PER_DAY       = 1.5f;  // default for the setting: out of reach and losing less
+                                                    // than this in 24 h = stalled (the phase ends)
 
 // The two-press start (main.cpp): empty rack -> press -> zero; meat hung ->
 // press -> start weight. Each waits until the reading is STILL: its last
@@ -207,8 +217,8 @@ constexpr uint16_t HEAT_RAMP_COOL_MIN  = 5;    // heater off after (watch it coo
 constexpr uint8_t  TEST_ROW_SAMPLES     = 10;     // a log row (and, closed loop, a PI step) per 10 samples = 10 s
 constexpr uint8_t  TEST_LOG_KEEP        = 5;      // keep the newest 5 test logs
 constexpr uint8_t  TEST_BASE_AVG_MIN    = 10;     // base temperature = average of the base step's last 10 min
-constexpr float    BOX_LIFT_AT_100PCT_C = 4.5f;   // how far 100 % heat lifts the box above the room. Estimate
-                                                  // from FINAL_BUILD.md: replace with the heat test's result
+constexpr float    BOX_LIFT_AT_100PCT_C = 4.5f;   // how far 100 % heat lifts the box above the room. Measured:
+                                                  // the quick test (+2.7 C at 60 %); batch 1 agrees (~22.5 C room)
 
 // Manual mode: during a batch, go back to AUTO this long after the last manual key.
 // (In READY there's no time-out, so bench tests can take as long as they like.)

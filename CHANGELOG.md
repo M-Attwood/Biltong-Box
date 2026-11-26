@@ -7,6 +7,33 @@ Versions are **`BOX.SOFTWARE.FIX`**:
 
 The running version is shown in the dashboard's footer.
 
+## 1.2.0 — 2026-11-26 · box 1
+
+Rebuilt from batch 1's log ([findings](test_logs/batch_0005_findings.md)), and tried on a model of the box first ([control system](docs/control-system.md)).
+
+**Heating and humidity**
+- **No heater time limits.** In batch 1 they held the heater at 60 % for most of Drying 2, with the air 1–2.5 °C under its aim for 37 % of the batch. The 35 °C ceiling, the interlocks and the watchdog remain.
+- **Heat and air decided together.** Every 2 min, one move, with the heater in mind:
+  - too damp: aim up to 2 °C warmer while the heater has room; **less** air when it's flat out (more only cooled the box: checked, and undone if it made it damper); otherwise more air
+  - too dry: less air with a dry cap, then aim up to 2 °C cooler
+- **Simulated before the box** (`tools/climate_sim.py`, a model that reproduces batch 1's weight to 4.5 g rms): 45 % lost about 20 h sooner than batch 1's firmware, averaged over 8 room and fan cases. Stable when the uncertain physics are halved or doubled.
+- **Drying 1's 23 °C is a floor:** it heats only a colder room and never warns "too warm".
+
+**Weight**
+- **Meat taken off or hung on** (a step of 30 g or more that stays) rescales the start weight, so "% lost" carries on. In batch 1, the strip taken off made the weighing POOR and the timed rule ended the batch at about 45 %.
+- **The drying-curve forecast:** `floor + A·e^(−t/τ)`, refitted hourly on the last 24–36 h.
+  - It drives the dashboard's "done around", and a **GOAL_HIGH** notice when the target is out of reach in this air. Replayed on batch 1, that came at 56 h.
+  - **Stalled:** out of reach and under 1.5 points in 24 h ends the phase (a setting; 0 = never).
+
+**Warnings and the log**
+- **Notices:** AIR_DAMP (was RH_HIGH, on 96 % of batch 1) and GOAL_HIGH are said once, and don't make the OLED jump.
+- **TEMP_LOW** now means flat out with the fan at its minimum.
+- **The log** gains `clock`, `aim_c`, `fan_rpm` and `plateau_pct`. The start row names the profile, its target and the start weight. The dashboard reads the columns by name, so older logs still work.
+
+**Tools**
+- `analyse_batch.py`: a finished batch's chart, numbers and drying fit.
+- `climate_sim.py`: the controller comparison.
+
 ## 1.1.0 — 2026-11-23 · box 1
 
 Changes from what batch 1 showed: phase 1 drips a lot, and with the fan capped at 60 % the air stayed damp.

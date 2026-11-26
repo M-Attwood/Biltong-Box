@@ -8,7 +8,8 @@ next to it:
     python tools/analyse_batch.py ../test_logs/batch_0005.csv
     python tools/analyse_batch.py ../test_logs/batch_0005.csv --target 52 --fan-caps 60,50,40
 
---target    the profile's % to lose (the log doesn't record it): 45 WET, 52 MEDIUM, 62 DRY
+--target    the profile's % to lose: 45 WET, 52 MEDIUM, 62 DRY. v1.2.0 logs it in the start
+            row ("start MEDIUM 52% 1545g"); older logs need it given (default 52)
 --fan-caps  the fan ceilings the batch ran with, if any (v1.0.0 had 60,50,40)
 
 The aims and humidity bands are read from include/recipe.h.
@@ -64,12 +65,15 @@ def find_steps(df):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("csv")
-    ap.add_argument("--target", type=float, default=52.0, help="%% to lose (default 52, MEDIUM)")
+    ap.add_argument("--target", type=float, default=None, help="%% to lose (default: from the log, else 52)")
     ap.add_argument("--fan-caps", default="", help="fan ceilings per phase, e.g. 60,50,40")
     args = ap.parse_args()
 
     path = Path(args.csv)
     df = pd.read_csv(path)
+    if args.target is None:   # v1.2.0's start row says it: "start MEDIUM 52% 1545g"
+        m = re.search(r"start \w+ (\d+)%", " ".join(df.note.fillna("")))
+        args.target = float(m.group(1)) if m else 52.0
     df["h"] = df.batch_s / 3600
     recipe = read_recipe()
     caps = dict(zip(PHASES, (float(c) for c in args.fan_caps.split(",")))) if args.fan_caps else {}
@@ -203,7 +207,11 @@ def main():
     # 2. temperature
     a = ax[1]
     a.plot(df.h, df.temp_c, color=HEAT, lw=1.2)
-    step_line(a, {k: v[0] for k, v in recipe.items()}, "dashed: aim")
+    if "aim_c" in df and df.aim_c.notna().any():   # v1.2.0 logs the aim it really used, shift included
+        a.plot(df.h, df.aim_c, color=MUTED, lw=1, ls="--")
+        a.text(0.995, 0.96, "dashed: aim (shift included)", transform=a.transAxes, ha="right", va="top", color=MUTED, fontsize=8)
+    else:
+        step_line(a, {k: v[0] for k, v in recipe.items()}, "dashed: aim")
     a.set_ylabel("°C")
     a.set_title("Air temperature")
 

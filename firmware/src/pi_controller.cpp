@@ -10,14 +10,6 @@ void PiController::startFrom(float output) {
   starting_    = true;
 }
 
-void PiController::setOutMax(float outMax) {
-  outMax_ = outMax;
-  // Pull the answer and the integral straight under a lowered limit, so nothing
-  // keeps asking for heat the heater won't give (that would be windup).
-  if (output_   > outMax_) output_   = outMax_;
-  if (integral_ > outMax_) integral_ = outMax_;
-}
-
 void PiController::setTuning(float kp, float tiSeconds) {
   if (kp == kp_ && tiSeconds == ti_) return;
   // Keep P + I where it is: whatever P changes by, the integral takes back.

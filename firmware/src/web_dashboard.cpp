@@ -179,10 +179,10 @@ void WebDashboard::handleNow() {
   j.number("tempC",      s.tempC, 2);
   j.number("rh",         s.rh, 1);
   j.number("aimC",       s.aimC, 1);
+  j.number("aimShift",   s.aimShiftC, 1);
   j.number("rhLow",      s.rhLow, 0);
   j.number("rhHigh",     s.rhHigh, 0);
   j.integer("heaterPct", s.heaterPct);
-  j.integer("heaterLimit", s.heaterLimitPct);
   j.boolean("heaterBlocked", s.heaterBlocked);
   j.text("heaterBlock",  s.heaterBlock);
   j.integer("fanPct",    s.fanPct);
@@ -191,6 +191,9 @@ void WebDashboard::handleNow() {
   j.number("nowG",       s.nowG, 1);
   j.number("lossPct",    s.lossPct, 2);
   j.number("integrityPts", s.integrityPts, 2);
+  j.number("plateauPct", s.plateauPct, 1);       // where the drying curve is heading (null: no forecast yet)
+  j.number("plateauTauH", s.plateauTauH, 1);     // ...and its time constant, so the page can draw it
+  j.number("etaTargetH", s.etaTargetH, 1);       // hours to the target (null: unknown, or out of reach)
   const char grade[2] = { s.grade, '\0' };
   j.text("grade",        grade);
   j.boolean("byWeight",  s.byWeight);
@@ -215,7 +218,8 @@ void WebDashboard::handleNow() {
   }
   j.raw("]");
 
-  // The active warnings, as a list of {name, text}.
+  // The active warnings, as a list of {name, text, notice}. A notice is worth
+  // knowing but nothing to fix (warnings.h).
   j.key("warnings");
   j.raw("[");
   bool firstWarning = true;
@@ -225,7 +229,7 @@ void WebDashboard::handleNow() {
     firstWarning = false;
     j.raw("{\"name\":");  j.quoted(WARN_NAME[i]);
     j.raw(",\"text\":");  j.quoted(WARN_TEXT[i]);
-    j.raw("}");
+    j.raw((1 << i) & WARN_NOTICES ? ",\"notice\":true}" : ",\"notice\":false}");
   }
   j.raw("]");
   j.close();
@@ -341,6 +345,8 @@ void WebDashboard::handleTech() {
   j.number("rh",        s.rh, 1);
   j.number("avgTempC",  t.avgTempC, 2);
   j.number("aimC",      s.aimC, 1);
+  j.number("baseAimC",  t.baseAimC, 1);
+  j.number("aimShift",  s.aimShiftC, 1);
   j.number("piError",   t.piError, 2);
   j.number("piP",       t.piP, 1);
   j.number("piI",       t.piI, 1);
@@ -351,17 +357,12 @@ void WebDashboard::handleTech() {
 
   // Heater
   j.integer("heaterAsked",     t.heaterAsked);
-  j.integer("heaterEffective", t.heaterEffective);
   j.integer("heaterApplied",   s.heaterPct);
-  j.integer("heaterLimit",     s.heaterLimitPct);
   j.boolean("heaterPinOn",     t.heaterPinOn);
   j.text("heaterBlock",        s.heaterBlock);
-  j.number("topUsedS",  t.topUsedS, 0);
-  j.number("topMaxS",   t.topMaxS, 0);
-  j.boolean("topHeld",  t.topHeld);
-  j.number("highUsedS", t.highUsedS, 0);
-  j.number("highMaxS",  t.highMaxS, 0);
-  j.boolean("highHeld", t.highHeld);
+  j.number("heaterAvg",        t.heaterAvg, 0);
+  j.boolean("flatOut",         t.flatOut);
+  j.boolean("spare",           t.spare);
 
   // Fan and its humidity controller
   j.integer("fanPct",      s.fanPct);
@@ -378,6 +379,9 @@ void WebDashboard::handleTech() {
   j.integer("fanDownStep", t.fanDownStep);
   j.boolean("dryCapOn",    t.dryCapOn);
   j.integer("dryCapPct",   t.dryCapPct);
+  j.boolean("heatCapOn",   t.heatCapOn);
+  j.integer("heatCapPct",  t.heatCapPct);
+  j.number("waterGm3",     t.waterGm3, 2);
   j.text("fanDecision",    t.fanDecision);
 
   // Scale and weighing
@@ -394,6 +398,11 @@ void WebDashboard::handleTech() {
   const char grade[2] = { s.grade, '\0' };
   j.text("grade",              grade);
   j.boolean("byWeight",        s.byWeight);
+  j.number("plateauPct",       s.plateauPct, 1);
+  j.number("plateauTauH",      s.plateauTauH, 0);
+  j.number("etaTargetH",       s.etaTargetH, 1);
+  j.number("lossPerDay",       t.lossPerDay, 2);
+  j.boolean("goalHigh",        t.goalHigh);
 
   // Batch, the two-press start and the door
   j.text("phase",           Batch::phaseName(s.phase));

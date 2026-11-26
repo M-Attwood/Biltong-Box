@@ -27,10 +27,9 @@
 //
 // "Base" = the box temperature with the heater off (the room, plus a little
 // from the electronics): the average of the base step's last 10 min.
-// "Reach" = how far the heater can lift the box: BOX_LIFT_AT_100PCT_C x HEATER_SUSTAINED_PCT.
-// Heater levels are fractions of HEATER_SUSTAINED_PCT - the most heat with no time
-// limit - so the heater's time limits never cut a test step short. (The heat
-// test's exact %s go up to 100 %, but its 1-minute steps stay inside the limits.)
+// "Reach" = how far the heater can lift the box: BOX_LIFT_AT_100PCT_C at full heat.
+// Heater levels are fractions of HEATER_MAX_PCT (v1.2.0: there are no time limits
+// any more, so a full-heat step is really full heat - the best data for the fit).
 
 #pragma once
 #include <Arduino.h>
@@ -107,8 +106,7 @@ private:
 
   // Closed-loop steps use the SAME PI as a real batch, with config.h's gains:
   // that's exactly what the check test is checking.
-  // Topped at HEATER_SUSTAINED_PCT, so a test never runs into the time limits.
-  PiController pi_{ HEATER_KP, HEATER_TI_S, 0.0f, static_cast<float>(HEATER_SUSTAINED_PCT) };
+  PiController pi_{ HEATER_KP, HEATER_TI_S, 0.0f, static_cast<float>(HEATER_MAX_PCT) };
 
   TestLog     log_;
   Preferences prefs_;
