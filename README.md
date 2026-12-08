@@ -19,6 +19,7 @@
   <a href="#box-1">The box</a> ·
   <a href="#batch-1-the-first-real-run">Batch 1 results</a> ·
   <a href="#how-it-works">How it works</a> ·
+  <a href="#design-process">Design</a> ·
   <a href="#engineering-challenges">Challenges</a> ·
   <a href="#the-dashboard">Dashboard</a> ·
   <a href="#testing">Testing</a> ·
@@ -47,7 +48,8 @@ You hang the meat, pick wet, medium or dry, and hold the button. The box then:
 | **Safety** | Four independent layers on a 60 W heater, and a box that fails safe when a part or the board fails |
 | **Data and modelling** | 4,400 lines of Python: log analysis, curve fitting, PI tuning, design calculations, and a simulator of the box that matches batch 1 to within 0.2 °C |
 | **Web and IoT** | A dashboard served by the ESP32 itself, with hand-written SVG charts; a live tuning page; TLS-secured phone alerts |
-| **Mechanical and product** | The drying chamber, the load-cell mount and the airflow path, plus the [product page](#the-product-page) and brand |
+| **Mechanical design** | Several [design versions](#design-process) on paper, each checked by calculations that re-run from a script: heat balance, airflow, load-cell sizing, structure. A parametric drawing set and 3D renders generated in Python. The drying chamber, the load-cell mount and the airflow path |
+| **Product** | A [product page](#the-product-page), a brochure and a brand, which the dashboard's look comes from |
 
 ---
 
@@ -217,6 +219,57 @@ When the hardware fails, it fails safe:
 - **The sensor is missing, or the fan stalls:** a coded fault on the LEDs, a phone alert and a dashboard banner. The box recovers by itself once the part is back.
 
 A bimetal thermal cut-off on the heater is planned for box 2.
+
+---
+
+## Design process
+
+Box 1 was designed on paper first, through several versions. Every number came from calculations that re-run from a script.
+
+| Version | The design | Outcome |
+|---|---|---|
+| v2 | A garage or porch box: an 86 W heater, an S-type load cell, small 105 g strips | Replaced the same day by v3, for indoors only |
+| v3 | A plywood and foam box with a front door: a 38 W heater, one bar load cell under the roof, 12 hooks | Fully calculated, then dropped: too much fabrication |
+| v4 | A storage tub built from shop-bought and kitchen parts | Refined into v5 |
+| **v5** | A storage tub stood on its end: a pine hook board on one load cell, the heater low down, the fan on top | **Chosen, and built as box 1**, with the changes listed in the [BOM](BOM.md#5-planned-then-changed-during-the-build) |
+| v6 | A parametric pine box, drawn by a Python script | Drawn in full, not built |
+
+<p align="center">
+  <img src="design/final_front.svg" alt="v5 layout, front view: the fan and electronics on top, the hook board under the load cell, the meat, the heater low down, an intake in each side, the drip tray" width="48%">
+  <img src="design/final_side.svg" alt="v5 layout, side section: the door on the left, the air rising past the meat to the fan" width="48%">
+  <br>
+  <sub>v5, the layout box 1 is built on: green is weighed, red is heat, blue is air. It was drawn before the build, so it shows the planned resistor heater and 20 kg cell; box 1 has two silicone pads and a 10 kg cell.</sub>
+</p>
+
+**The calculations** ([`final_calcs.py`](design/final_calcs.py), [design calculations](design/DESIGN_CALCS.md)). Each assumption is a named constant, so changing one re-runs every number, and re-running them today reproduces the saved results exactly. These were worked out for the 100 L tub the plan named:
+- **A market survey first:** domestic biltong boxes run about 40 W indoors, with no temperature control and no scale. Droog stays in that power class, and adds closed-loop control and weighing to a target.
+- **Heat balance:** the tub loses 6.7 W per °C of difference with the room. That sets how far the heater can lift the air, worked out for five rooms from winter to summer. With the 60 W pads: about +4 to +5 °C in main drying.
+- **The worst case:** a heater stuck on, with the code dead and the fan stalled, reaches about 35 °C in a 26 °C room. That spoils a batch but isn't a fire risk, so the bare tub needs no air cut-off. An insulated box would.
+- **Airflow:** 15 m³/h is needed through the screened intakes and exhaust, and the planned fan gave 1.7 times that.
+- **The scale:** a full rack is 6.8 kg, against the 10 kg cell's 15 kg safe overload (a safety factor of 2.2). The datasheet's worst-case drift led to a temperature calibration that's now in the firmware: −5.1 g/°C, measured on the box.
+- **Structure:** the top batten carrying 13.5 kg, twice a full rack, bends 1.2 mm, with a safety factor of 7.
+
+**Parts picked on paper.** Each part was chosen from three or four candidates on price, spec and failure mode ([build plan §5](design/FINAL_BUILD.md#5-electronics-one-job-at-a-time)). For example:
+- a common screw-terminal MOSFET module was rejected because it needs 5 V logic, and the ESP32 gives 3.3 V;
+- a solid-state relay was rejected as the heater's backup switch, because it fails shorted, just like the MOSFET it would back up.
+
+Ideas that were ruled out are written down with the reason, so they aren't tried twice: four load cells under the box (±6 h on "done"), an insulated cooler (too short inside, and it would need an air cut-off), adjustable buck converters (they need a meter to set).
+
+### v6: a box drawn by a script
+
+<p align="center">
+  <img src="design/box/render_open.jpg" alt="v6 render: the pine box with its door open, strips on the hook board, the drip tray and the electronics box on the roof" width="48%">
+  <img src="design/box/render_exploded.jpg" alt="v6 exploded render: the panels, roof, hook board, door seal, heater tray and drip tray" width="48%">
+</p>
+
+<p align="center"><img src="design/box/BOX-01_assembly.svg" alt="Drawing sheet BOX-01, general arrangement: front view, section A-A, top view and a numbered parts list" width="100%"></p>
+
+The v6 wooden box lives in one 1,200-line Python script, [`box_drawings.py`](design/box/box_drawings.py). Every dimension is a named constant: change one, re-run, and it writes:
+- **four A3 drawing sheets:** [general arrangement](design/box/BOX-01_assembly.svg), [parts and cut list](design/box/BOX-02_parts_cutlist.svg), [details](design/box/BOX-03_details.svg), and [electronics and wiring](design/box/BOX-04_electronics_wiring.svg);
+- **a 3D render page** ([`render.html`](design/box/render.html)), where the renders above come from;
+- **a checks report** ([`box_checks.txt`](design/box/box_checks.txt)): every clearance against its minimum, the heat and airflow results, the load cell's safety factor, the wire lengths to cut, and a scan of the drawings for overlapping text.
+
+Re-running it reproduces the committed drawings exactly. More in the [design folder's guide](design/README.md).
 
 ---
 
@@ -393,7 +446,7 @@ firmware/         PlatformIO project: the ESP32 firmware
                   climate control, progress, logging, Wi-Fi, notifications, web server
   tools/          Python: log fetch, model fit, PI tuning, test and batch analysis,
                   the box simulator, the dashboard mock
-design/           schematic, build plan, calculations, drawings
+design/           the design versions, calculations, drawings and schematic (guide: design/README.md)
 docs/             deep dives and images
 marketing/        the Droog product page and brochure
 test_logs/        real test and batch data, charts and summaries
