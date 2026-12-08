@@ -1,12 +1,20 @@
 # Hardware
 
-The full detail is in [design/SCHEMATIC.md](../design/SCHEMATIC.md) (every part, net and pin) and [design/FINAL_BUILD.md](../design/FINAL_BUILD.md) (the box, step by step).
+The full detail is in [design/SCHEMATIC.md](../design/SCHEMATIC.md) (every part, net and pin), [design/FINAL_BUILD.md](../design/FINAL_BUILD.md) (the box, step by step) and [BOM.md](../BOM.md) (every part, where it came from and what it cost).
 
 ## Box 1
 
-- **Enclosure:** a 100 L storage tub, with a hook board for 12 strips hanging from the load cell.
-- **Airflow:** an 80 mm fan exhausts through the lid. Air comes in through two screened intakes next to the heater.
-- **Electronics:** in their own box on the outside.
+<p align="center">
+  <img src="images/box1/box1-closed.jpg" alt="Box 1 running with the door shut" width="32%">
+  <img src="images/box1/box1-batch1.jpg" alt="Batch 1 hanging from the hook board under the load cell" width="32%">
+  <img src="images/box1/box1-inside.jpg" alt="The empty chamber after batch 1" width="32%">
+</p>
+
+- **Enclosure:** a 100 L storage tub stood on its end, with its lid as the door. A hook board for up to 12 strips hangs from the load cell, so only the meat and its hooks are weighed.
+- **Airflow:** an 80 mm fan on top pulls the air out. Room air comes in through two screened intakes low in the side walls, beside the two heater pads.
+- **Electronics:** on a breadboard on top of the tub, with the status LEDs and the OLED along the front edge. A soldered board is a box 2 job.
+
+<p align="center"><img src="images/box1/box1-electronics.jpg" alt="The electronics on top of the tub: FireBeetle ESP32, status LEDs, OLED, HX710 amplifier and the 80 mm PWM fan" width="80%"></p>
 
 ## Power
 

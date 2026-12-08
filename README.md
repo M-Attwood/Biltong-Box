@@ -28,7 +28,32 @@ You hang the meat, pick wet, medium or dry, and hold the button. The box then:
 | **8,600+ lines of C++** in 26 firmware modules | **3 FreeRTOS tasks** plus a 10 kHz timer interrupt |
 | **Coupled climate control:** a PI loop for temperature, and a controller that moves the fan and the aim together | **4 independent safety layers** on the heater |
 | **24-bit load cell** with drift, jump and temperature correction | **TLS-secured** push notifications, and a web dashboard served by the box |
-| **3,200 lines of Python** tooling: model fitting, PI tuning, test analysis, a mock server | **First real batch** running on box 1 (v1.0.0) |
+| **3,200 lines of Python** tooling: model fitting, PI tuning, test analysis, a mock server | **Box 1 built and run:** an 89 h batch, logged a minute at a time, analysed, and fed back into v1.2.0 |
+
+---
+
+## Box 1
+
+<p align="center">
+  <img src="docs/images/box1/box1-closed.jpg" alt="Box 1 running with the door shut: the fan, the breadboard, the status LEDs and the OLED on top of the tub" width="32%">
+  <img src="docs/images/box1/box1-batch1.jpg" alt="Batch 1 hanging from the hook board, which is bolted under the 10 kg load cell" width="32%">
+  <img src="docs/images/box1/box1-inside.jpg" alt="The empty chamber after batch 1: load cell and hook board at the top, heater pads low on the side walls" width="32%">
+  <br>
+  <sub>Running, door shut · batch 1 hanging from the scale (23 Nov 2026) · the chamber after batch 1</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/box1/box1-electronics.jpg" alt="The electronics on top of the tub: FireBeetle ESP32, status LEDs, OLED, HX710 amplifier and the 80 mm PWM fan" width="48%">
+  <img src="docs/images/box1/box1-vs-store-bought.jpg" alt="Box 1 beside a store-bought biltong maker" width="48%">
+  <br>
+  <sub>The electronics on top of the tub · box 1 beside a store-bought biltong maker</sub>
+</p>
+
+- **The chamber:** a 100 L storage tub stood on its end, with its lid as the door. The meat hangs from a hook board bolted under a **10 kg load cell**, so only the meat and its hooks are weighed.
+- **Heat and air:** two 30 W silicone pads sit low on the side walls, beside the screened air intakes. The 80 mm fan on top pulls the warm air up past the meat and out.
+- **The electronics:** an ESP32 on a breadboard on top of the tub, with the six status LEDs and the OLED along the front edge. Box 1 is the working prototype; [box 2](#what-box-2-will-improve) gets a soldered board.
+- **The store-bought maker** beside it is a fan, a light and an on/off switch. It measures nothing, so it can't tell when the meat is done.
+- **Every part,** where it came from and what it cost: the [bill of materials](BOM.md).
 
 ---
 
@@ -282,6 +307,7 @@ The logging, the downloads and the PC analysis tools are built. Using past batch
 
 <p align="center"><img src="design/SCHEMATIC.svg" alt="Wiring schematic" width="100%"></p>
 
+- **[Bill of materials](BOM.md):** every part, where it came from and what it cost.
 - **[Wiring schematic and pin map](design/SCHEMATIC.md):** every part, net and pin.
 - **[Build guide](design/FINAL_BUILD.md):** the box, step by step, with a full parts list.
 - **[Design calculations](design/DESIGN_CALCS.md):** heat balance, airflow, load-cell sizing, safety factors.
@@ -299,6 +325,7 @@ design/           schematic, build guide, calculations, drawings
 docs/             deep dives and images
 marketing/        the Droog product page and brochure
 test_logs/        real test data, plots and summaries
+BOM.md            bill of materials for box 1: parts, sources, costs
 PLAN.md           the original plan and drying recipe
 LATER.md          the engineering log: every open test and parked issue
 ROADMAP.md        what's next
@@ -340,7 +367,7 @@ For Wi-Fi and phone alerts, create `firmware/include/secrets.h` yourself. It's i
 | **1.0.0** | Box 1, the first real batch |
 | **1.1.0** | No fixed fan ceiling, an adaptive humidity controller, the Under the hood page with live settings |
 | **1.2.0** | From batch 1: no heater time limits, heat and air decided together, meat taken off handled, the drying-curve forecast, a richer log |
-| **2.0.0** | The next box, built on what box 1 taught (below) |
+| **2.0.0** | Box 2: planned for later, built on what box 1 taught (below) |
 
 See [CHANGELOG.md](CHANGELOG.md) for the details.
 

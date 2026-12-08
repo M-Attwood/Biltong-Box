@@ -196,6 +196,8 @@ One page served by the board, updating live. Sections:
 ## 7. Parts (as built) and pin map
 
 > **Updated 2026-11-22.** Electronics from [design/SCHEMATIC.md](design/SCHEMATIC.md) ("v5 as built", with its reference designators); box parts from [design/FINAL_BUILD.md](design/FINAL_BUILD.md) §7, which has the Bunnings item numbers, prices and links.
+>
+> **The final parts list is now [BOM.md](BOM.md) (2026-12-08):** quantities, sources, prices and photos of box 1. Where this section and BOM.md differ (the meat hooks, the door), BOM.md follows the photos.
 
 ### Electronics
 | Ref | Part | Notes |
