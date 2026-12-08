@@ -14,8 +14,8 @@ Everything that went into **box 1** of Droog as it stands today (firmware 1.2.0)
 |---|---|---|
 | Electronics | **$133.20** | parts I already owned: the FireBeetle, the sensor-kit parts and the breadboard |
 | Box and mechanical | **$130.15** | |
-| Miscellaneous | **$25.00** | a lump sum for the rest: the 10 A breaker, the meat hooks, the base board, the door pins and small bits |
-| **Parts in total** | **$288.35** | plus the parts I already owned |
+| Miscellaneous | **$50.00** | a lump sum for the rest: the 10 A breaker, the meat hooks, the base board, the door pins and small bits |
+| **Parts in total** | **$313.35** | plus the parts I already owned |
 | Tools, if you don't own them | $15.96 | plus a drill, a soldering iron and a multimeter |
 | **Running cost** | about **$0.80 of power per batch** | batch 1's heater used 2.6 kWh ([findings](test_logs/batch_0005_findings.md)) |
 
@@ -25,7 +25,8 @@ Everything that went into **box 1** of Droog as it stands today (firmware 1.2.0)
   - the XT30 and WAGO connectors on **8 Dec 2026**
 - The tub, the 12 V supply, the heater pads, the fan, the OLED and the miscellaneous lump sum are **what I paid**.
 - **owned:** a part I already had, so it wasn't bought for this build.
-- **misc:** paid for inside the miscellaneous $25.- Prices change, so check them on the day you order.
+- **misc:** paid for inside the miscellaneous $50.
+- Prices change, so check them on the day you order.
 
 ---
 
@@ -92,7 +93,7 @@ Bunnings item numbers where known. The step-by-step build and the bolt rules for
 | 2 | Bent steel pins with orange grips, through the lid's and the tub's clip holes | | misc | | Hold the door |
 | | **Box and mechanical** | | | **$130.15** | |
 
-**Miscellaneous: $25.00,** a lump sum for everything marked *misc*: the 10 A breaker, the meat hooks, the base board, the door pins and the small bits bought along the way.
+**Miscellaneous: $50.00,** a lump sum for everything marked *misc*: the 10 A breaker, the meat hooks, the base board, the door pins and the small bits bought along the way.
 
 ---
 

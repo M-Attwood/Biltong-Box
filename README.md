@@ -74,7 +74,7 @@ You hang the meat, pick wet, medium or dry, and hold the button. The box then:
 - **Heat and air:** two 30 W silicone pads sit low on the side walls, beside the screened air intakes. The 80 mm fan on top pulls the warm air up past the meat and out.
 - **The electronics:** an ESP32 on a breadboard on top of the tub, with the six status LEDs and the OLED along the front edge. Box 1 is the working prototype; [box 2](#whats-next) gets a soldered board.
 - **The store-bought maker** beside it is a fan, a light and an on/off switch. It measures nothing, so it can't tell when the meat is done.
-- **What it cost:** $288 of parts, plus a few I already owned, and about $0.80 of power a batch. Every part, its source and its price are in the [bill of materials](BOM.md).
+- **What it cost:** $313 of parts, plus a few I already owned, and about $0.80 of power a batch. Every part, its source and its price are in the [bill of materials](BOM.md).
 
 ---
 
