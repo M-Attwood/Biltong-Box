@@ -10,12 +10,12 @@ Everything that went into **box 1** of Droog as it stands today (firmware 1.2.0)
 
 ## Cost at a glance
 
-| | Priced | Not priced yet |
+| | Cost | Notes |
 |---|---|---|
-| Electronics | **$103.20** | the 12 V 10 A supply and the 10 A breaker (bought; price not recorded), plus parts I already owned: the FireBeetle, the sensor-kit parts and the breadboard |
-| Box and mechanical | **$114.05** | the meat hooks, the base board and the door pins |
-| Miscellaneous | **$25.00** | a lump sum for the small bits bought along the way |
-| **Parts, priced so far** | **$242.25** | |
+| Electronics | **$133.20** | parts I already owned: the FireBeetle, the sensor-kit parts and the breadboard |
+| Box and mechanical | **$114.05** | |
+| Miscellaneous | **$25.00** | a lump sum for the rest: the 10 A breaker, the meat hooks, the base board, the door pins and small bits |
+| **Parts in total** | **$272.25** | plus the parts I already owned |
 | Tools, if you don't own them | $15.96 | plus a drill, a soldering iron and a multimeter |
 | **Running cost** | about **$0.80 of power per batch** | batch 1's heater used 2.6 kWh ([findings](test_logs/batch_0005_findings.md)) |
 
@@ -23,9 +23,9 @@ Everything that went into **box 1** of Droog as it stands today (firmware 1.2.0)
 - All prices are **AUD including GST**, read from each store's product page:
   - Core Electronics and Bunnings on **9 Nov 2026** (the order list in [FINAL_BUILD.md](design/FINAL_BUILD.md) §6–7)
   - the XT30 and WAGO connectors on **8 Dec 2026**
-- The heater pads, the fan, the OLED and the miscellaneous lump sum are **what I paid**.
+- The 12 V supply, the heater pads, the fan, the OLED and the miscellaneous lump sum are **what I paid**.
 - **owned:** a part I already had, so it wasn't bought for this build.
-- **†:** bought for this build, but the price wasn't written down.
+- **misc:** paid for inside the miscellaneous $25.
 - Prices change, so check them on the day you order.
 
 ---
@@ -54,16 +54,16 @@ Everything that went into **box 1** of Droog as it stands today (firmware 1.2.0)
 
 | Ref | Qty | Part | From | Each | Line | Job |
 |---|---|---|---|---|---|---|
-| PS1 | 1 | **12 V 10 A** (120 W) AC/DC adapter, SHNITPWR | Amazon AU | † | | The only mains part. The box draws about 6 A at most |
+| PS1 | 1 | **12 V 10 A** (120 W) AC/DC adapter, SHNITPWR | Amazon AU | $30.00 | $30.00 | The only mains part. The box draws about 6 A at most |
 | J1 | 1 + 1 | **XT30** connectors, male and female, 25 A | Core CE09703, CE09702 | $0.40, $0.64 | $1.04 | Power in. Unplug it before plugging in USB |
-| F1 | 1 | **10 A** push-button resettable circuit breaker | | † | | Short-circuit protection, right after J1 |
+| F1 | 1 | **10 A** push-button resettable circuit breaker | | misc | | Short-circuit protection, right after J1 |
 | X1, X2 | 2 | WAGO 221-415 5-way lever connectors | Core WG-221-415 | $1.95 | $3.90 | The +12 V and GND buses |
 | U2 | 1 | DFRobot DC-DC buck converter, 7–24 V to 5 V 4 A | Core DFR0831 | $8.20 | $8.20 | 5 V for the ESP32, and its ground link to the 12 V side |
 | U3 | 1 | MOSFET power switch module (HW-517), 2 × AOD4184, 10 A 30 V | Core CE09733 | $1.35 | $1.35 | Switches the heater on the low side, on a 2 s time-proportioned window |
 | HTR1, HTR2 | 2 | **12 V 30 W silicone heater pads**, 4.8 Ω each, Yieidui | Amazon AU | $12.50 | $25.00 | 60 W of heat: wired in parallel, they draw 5 A |
 | M1 | 1 | **Foxconn PVA080G12Q** 80 mm 4-wire PWM fan, 12 V 0.65 A | | $23.00 | $23.00 | Pulls the air up and out. Its speed is measured, so a stall is caught |
 | | 2 | 18 AWG silicone wire, 1 m red and 1 m black a pack | Core FIT0585 | $5.28 | $10.56 | The 12 V, GND and heater wiring (about 6 A) |
-| | | **Electronics, priced** | | | **$103.20** | |
+| | | **Electronics** | | | **$133.20** | |
 
 ---
 
@@ -88,12 +88,12 @@ Bunnings, except the last three rows. The step-by-step build and the bolt rules 
 | 1 | 8G × 30 stainless countersunk screws, 8 pack | 2420101 | $5.00 | $5.00 | The batten's ends, through the side walls |
 | 1 | Cable ties, 100 × 2.5 mm, 100 pack | 4431099 | $2.95 | $2.95 | Wire routing |
 | 1 | Scotch-Mount extreme double-sided mounting strips | 3950483 | $9.77 | $9.77 | The reed switch and its magnet |
-| up to 12 | Screw-in hooks under the hook board, each with an S-hook through a strip | | † | | The meat hooks: 4 across, 3 deep |
-| 1 | Base board, about 600 × 450 mm | | † | | Under the tub's bottom end |
-| 2 | Bent steel pins with orange grips, through the lid's and the tub's clip holes | | † | | Hold the door |
-| | **Box and mechanical, priced** | | | **$114.05** | |
+| up to 12 | Screw-in hooks under the hook board, each with an S-hook through a strip | | misc | | The meat hooks: 4 across, 3 deep |
+| 1 | Base board, about 600 × 450 mm | | misc | | Under the tub's bottom end |
+| 2 | Bent steel pins with orange grips, through the lid's and the tub's clip holes | | misc | | Hold the door |
+| | **Box and mechanical** | | | **$114.05** | |
 
-**Miscellaneous: $25.00,** a lump sum for the small bits bought along the way.
+**Miscellaneous: $25.00,** a lump sum for everything marked *misc*: the 10 A breaker, the meat hooks, the base board, the door pins and the small bits bought along the way.
 
 ---
 
