@@ -12,9 +12,10 @@ Everything that went into **box 1** of Droog as it stands today (firmware 1.2.0)
 
 | | Priced | Not priced yet |
 |---|---|---|
-| Electronics | **$50.20** | the 12 V 10 A supply, the 2 heater pads, the 10 A breaker and the OLED (bought; price not recorded), plus parts I already owned: the FireBeetle, the fan, the sensor-kit parts and the breadboard |
+| Electronics | **$103.20** | the 12 V 10 A supply and the 10 A breaker (bought; price not recorded), plus parts I already owned: the FireBeetle, the sensor-kit parts and the breadboard |
 | Box and mechanical | **$114.05** | the meat hooks, the base board and the door pins |
-| **Parts, priced so far** | **$164.25** | |
+| Miscellaneous | **$25.00** | a lump sum for the small bits bought along the way |
+| **Parts, priced so far** | **$242.25** | |
 | Tools, if you don't own them | $15.96 | plus a drill, a soldering iron and a multimeter |
 | **Running cost** | about **$0.80 of power per batch** | batch 1's heater used 2.6 kWh ([findings](test_logs/batch_0005_findings.md)) |
 
@@ -22,6 +23,7 @@ Everything that went into **box 1** of Droog as it stands today (firmware 1.2.0)
 - All prices are **AUD including GST**, read from each store's product page:
   - Core Electronics and Bunnings on **9 Nov 2026** (the order list in [FINAL_BUILD.md](design/FINAL_BUILD.md) §6–7)
   - the XT30 and WAGO connectors on **8 Dec 2026**
+- The heater pads, the fan, the OLED and the miscellaneous lump sum are **what I paid**.
 - **owned:** a part I already had, so it wasn't bought for this build.
 - **†:** bought for this build, but the price wasn't written down.
 - Prices change, so check them on the day you order.
@@ -40,7 +42,7 @@ Everything that went into **box 1** of Droog as it stands today (firmware 1.2.0)
 | U5 | 1 | Adafruit **SHT41** temperature and humidity breakout, I²C 0x44 | Core ADA5776 | $10.50 | $10.50 | Measures the air on its way out, CRC-checked |
 | LC1 | 1 | **10 kg** aluminium bar load cell | Core CE08686 | $5.85 | $5.85 | Weighs the hook board and the meat |
 | U4 | 1 | Makerverse load cell amplifier, **HX710** 24-bit ADC | Core CE08248 | $3.05 | $3.05 | Reads the load cell (a sale price; normally $4.35) |
-| U6 | 1 | **0.91″ OLED**, SSD1306, 128 × 32, I²C 0x3C | generic module | † | | The box's screen, mounted upright |
+| U6 | 1 | **0.91″ OLED**, SSD1306, 128 × 32, I²C 0x3C | generic module | $5.00 | $5.00 | The box's screen, mounted upright |
 | S1 | 1 | Reed switch module and magnet | 37-in-1 sensor kit | owned | | The door switch |
 | SW1 | 1 | Momentary push button | 37-in-1 sensor kit | owned | | The one button: profile, start, menus |
 | D1–D6 | 6 | 5 mm LEDs: green, 3 × yellow, blue, red | Core CE05103 (100 pack) | $2.80 a pack | $2.80 | Power, the three phases, done, fault |
@@ -58,10 +60,10 @@ Everything that went into **box 1** of Droog as it stands today (firmware 1.2.0)
 | X1, X2 | 2 | WAGO 221-415 5-way lever connectors | Core WG-221-415 | $1.95 | $3.90 | The +12 V and GND buses |
 | U2 | 1 | DFRobot DC-DC buck converter, 7–24 V to 5 V 4 A | Core DFR0831 | $8.20 | $8.20 | 5 V for the ESP32, and its ground link to the 12 V side |
 | U3 | 1 | MOSFET power switch module (HW-517), 2 × AOD4184, 10 A 30 V | Core CE09733 | $1.35 | $1.35 | Switches the heater on the low side, on a 2 s time-proportioned window |
-| HTR1, HTR2 | 2 | **12 V 30 W silicone heater pads**, 4.8 Ω each, Yieidui | Amazon AU | † | | 60 W of heat: wired in parallel, they draw 5 A |
-| M1 | 1 | **Foxconn PVA080G12Q** 80 mm 4-wire PWM fan, 12 V 0.65 A | | owned | | Pulls the air up and out. Its speed is measured, so a stall is caught |
+| HTR1, HTR2 | 2 | **12 V 30 W silicone heater pads**, 4.8 Ω each, Yieidui | Amazon AU | $12.50 | $25.00 | 60 W of heat: wired in parallel, they draw 5 A |
+| M1 | 1 | **Foxconn PVA080G12Q** 80 mm 4-wire PWM fan, 12 V 0.65 A | | $23.00 | $23.00 | Pulls the air up and out. Its speed is measured, so a stall is caught |
 | | 2 | 18 AWG silicone wire, 1 m red and 1 m black a pack | Core FIT0585 | $5.28 | $10.56 | The 12 V, GND and heater wiring (about 6 A) |
-| | | **Electronics, priced** | | | **$50.20** | |
+| | | **Electronics, priced** | | | **$103.20** | |
 
 ---
 
@@ -90,6 +92,8 @@ Bunnings, except the last three rows. The step-by-step build and the bolt rules 
 | 1 | Base board, about 600 × 450 mm | | † | | Under the tub's bottom end |
 | 2 | Bent steel pins with orange grips, through the lid's and the tub's clip holes | | † | | Hold the door |
 | | **Box and mechanical, priced** | | | **$114.05** | |
+
+**Miscellaneous: $25.00,** a lump sum for the small bits bought along the way.
 
 ---
 
@@ -124,7 +128,7 @@ The order list in [FINAL_BUILD.md](design/FINAL_BUILD.md) §6–7 was written be
 | Mean Well 12 V 5 A brick, 2.5 mm socket, 5 A breaker | A 12 V 10 A supply on an XT30, and a 10 A breaker |
 | 20 kg load cell | 10 kg load cell |
 | SHT31 probe | SHT41 breakout, with its own driver |
-| Arctic P8 PWM fan | The Foxconn PVA080G12Q I already had |
+| Arctic P8 PWM fan | Foxconn PVA080G12Q, 12 V 0.65 A, about 60 CFM |
 | Jiffy box, protoboard and cable glands | The breadboard on top of the tub, for now |
 | 12 × 316 stainless ceiling hooks | Screw-in hooks with S-hooks |
 

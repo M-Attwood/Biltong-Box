@@ -57,6 +57,54 @@ You hang the meat, pick wet, medium or dry, and hold the button. The box then:
 
 ---
 
+## Batch 1: the first real run
+
+**89 hours, 1.5 kg of meat, firmware v1.0.0, logged once a minute (5,361 rows).** The log was then analysed on a PC, and what it showed rebuilt the climate control in v1.2.0.
+
+<p align="center"><img src="test_logs/batch_0005_analysis.png" alt="Batch 1 over 89 hours: meat weight with the drying fit and the target, air temperature, heater, humidity against its band, fan, and drying rate" width="85%"></p>
+
+| Phase | Hours | Air °C (aim) | RH % (band) | Heater | Lost by the end |
+|---|---|---|---|---|---|
+| Drying 1 | 12.0 | 24.5 (23.0) | 76 (50–60) | 0 % | 9.5 % |
+| Drying 2 | 59.1 | 26.2 (27.5) | 61 (40–50) | 62 % | 41.7 % |
+| Finishing | 18.2 | 25.1 (25.0) | 61 (45–55) | 33 % | 44.6 % |
+
+**What the data showed:**
+- **The air was too damp, all batch.** The humidity never reached its band, and the fan sat at its ceiling 96–98 % of the time. A drying-curve fit (`W = 783 g + A·e^(−t/35 h)`, within ±3.3 g) showed the meat heading for about 48–51 % lost in that air. So the 52 % target was at the edge, and days away.
+- **The heater ran out of headroom.** The PI loop held 27.4 ± 0.2 °C for 15 h. Then the heater's time limits held it at 60 %, and the air sat 1–2.5 °C under its aim for 37 % of the batch.
+- **Taking a strip off ended the batch.** A 152 g step at 88.7 h dropped the weighing grade to POOR, the timed rule took over, and the box said DONE. The meat still hanging was at about 45–46 %.
+- **The scale held up:** within ±3.3 g of the curve for 89 h, with 13.7 g of zero drift from the mount creeping.
+- **Energy:** the heater used 2.6 kWh, about $0.80.
+
+**What changed because of it:**
+- **Firmware v1.2.0:**
+  - no heater time limits
+  - heat and air decided together
+  - meat taken off is handled: the start weight is rescaled, not counted as drying
+  - the drying-curve forecast, which warns early when the target is out of reach
+  - a richer log
+- **Tested on a model before the box.** The model rebuilds batch 1's own weather from its log, and reproduces batch 1's weight to 4.5 g rms. In that weather, v1.2 ends Drying 2 at ~60 h instead of 71 h, and reaches 45 % lost at ~75 h instead of ~95 h.
+- **Hardware:** early on, the drip puddle added to the damp. Box 2 gets proper drainage ([what box 2 will improve](#what-box-2-will-improve)).
+
+<details>
+<summary><b>Batch 1 replayed with v1.2, on the model</b></summary>
+
+<p align="center"><img src="docs/images/batch1_replay.png" alt="Batch 1 real, the model running v1.0, and the model running v1.2, in batch 1's own weather" width="100%"></p>
+
+Grey is the real batch, blue the model running batch 1's firmware (the check), and red the model running v1.2 in the same weather. The details are in [the control system](docs/control-system.md#batch-1-again-with-v12).
+
+</details>
+
+**The data:**
+- [The full log (CSV)](test_logs/batch_0005.csv)
+- [Per-phase summary](test_logs/batch_0005_summary.txt)
+- [All the findings](test_logs/batch_0005_findings.md), with the corrections from a second look
+- [A guide to the test logs](test_logs/README.md): what each file and column is
+
+The chart and the summary come from [`analyse_batch.py`](firmware/tools/analyse_batch.py).
+
+---
+
 ## The dashboard
 
 Served by the box itself at `http://biltong.local`, in the same brand system as the product page. The browser does all the drawing, so the ESP32 stays free for drying.
