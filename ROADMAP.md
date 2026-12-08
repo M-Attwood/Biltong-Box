@@ -2,10 +2,10 @@
 
 Versions are `BOX.SOFTWARE.FIX` (see [CHANGELOG.md](CHANGELOG.md)). What's next, roughly in order.
 
-## Now: box 1, version 1.1
-- **Flash 1.1.0 after batch 1, then run its tests** ([LATER.md](LATER.md) #32, #33):
-  - the adaptive fan controller in a real phase 1
-  - the Under the hood page on the box
+## Now: box 1, version 1.2
+- **Run 1.2.0 on the box** ([LATER.md](LATER.md) #35, #36): a 1 h full-heat check of the pads and the tub wall first, then batch 2. Watch the coupled heat-and-air controller, the meat-taken-off handling and the drying-curve forecast live.
+- **The Under the hood page on the box** (#33).
+- **Phone alerts on the box** (#29).
 - **Drain hole and drip container** under the tub (#34). The phase 1 drips leave the box instead of evaporating inside it.
 - **The remaining safety tests:** the fan stall, the over-temperature trip, the door interlock once the reed switch is in the tub.
 - **The 3 h tune test and the check test,** then paste the recommended PI gains, or set them on the Under the hood page.
@@ -29,7 +29,7 @@ Ideas for the next physical build, parked until box 1 has done a few batches.
 |---|---|
 | **Better drainage.** A sloped floor or drip funnel into a drain fitting with a water trap, and a catch bottle outside | Batch 1: phase 1 drips a lot. The puddle keeps the air damp, and it's a hygiene problem. The drilled hole on box 1 is a stopgap |
 | **A sturdier scale mount.** A rigid metal bracket on a frame (not the tub wall), the right spacers for the cell, an overload stop, and the fan on rubber mounts | The batten-in-a-plastic-tub mount flexes and creeps. The firmware needs a drift clamp, jump detection and temperature correction (−5.1 g/°C) to compensate |
-| **A hardware thermal cut-off** (40–45 °C, normally closed) on the heater | A sixth safety layer that needs no software. Required before insulating |
+| **A hardware thermal cut-off** (40–45 °C, normally closed) on the heater | A fifth safety layer that needs no software. Required before insulating |
 | **A soldered control board** in place of jumper wires | Box 1's missing shared ground and loose jumpers cost bench time |
 
 ---

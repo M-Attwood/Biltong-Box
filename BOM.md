@@ -13,9 +13,9 @@ Everything that went into **box 1** of Droog as it stands today (firmware 1.2.0)
 | | Cost | Notes |
 |---|---|---|
 | Electronics | **$133.20** | parts I already owned: the FireBeetle, the sensor-kit parts and the breadboard |
-| Box and mechanical | **$114.05** | |
+| Box and mechanical | **$96.15** | plus the Tactix 80 L tub (price to add) |
 | Miscellaneous | **$25.00** | a lump sum for the rest: the 10 A breaker, the meat hooks, the base board, the door pins and small bits |
-| **Parts in total** | **$272.25** | plus the parts I already owned |
+| **Parts in total** | **$254.35** | plus the tub and the parts I already owned |
 | Tools, if you don't own them | $15.96 | plus a drill, a soldering iron and a multimeter |
 | **Running cost** | about **$0.80 of power per batch** | batch 1's heater used 2.6 kWh ([findings](test_logs/batch_0005_findings.md)) |
 
@@ -26,6 +26,7 @@ Everything that went into **box 1** of Droog as it stands today (firmware 1.2.0)
 - The 12 V supply, the heater pads, the fan, the OLED and the miscellaneous lump sum are **what I paid**.
 - **owned:** a part I already had, so it wasn't bought for this build.
 - **misc:** paid for inside the miscellaneous $25.
+- **†:** bought for this build, price still to add.
 - Prices change, so check them on the day you order.
 
 ---
@@ -69,11 +70,11 @@ Everything that went into **box 1** of Droog as it stands today (firmware 1.2.0)
 
 ## 2. Box and mechanical
 
-Bunnings, except the last three rows. The step-by-step build and the bolt rules for the load cell are in [FINAL_BUILD.md](design/FINAL_BUILD.md) §9.
+Bunnings item numbers where known. The step-by-step build and the bolt rules for the load cell are in [FINAL_BUILD.md](design/FINAL_BUILD.md) §9.
 
 | Qty | Part | Bunnings I/N | Each | Line | Job |
 |---|---|---|---|---|---|
-| 1 | **All Set 100 L heavy-duty storage tub**, flat lid, 750 × 520 × 380 mm | 0406871 | $17.90 | $17.90 | The drying chamber, stood on its end. Its lid is the door |
+| 1 | **Tactix 80 L heavy-duty storage box**, black | | † | | The drying chamber, stood on its end. Its lid is the door |
 | 1 | 235 × 19 mm DAR pine, 1.2 m | 8401501 | $25.81 | $25.81 | The hook board |
 | 1 | 42 × 19 mm DAR pine, 1.2 m | 8401487 | $5.02 | $5.02 | The top batten, fitted on edge for stiffness |
 | 1 | Jumbuck foil trays, 325 × 262 mm, 20 pack | 1132857 | $12.98 | $12.98 | The drip tray, a fresh one each batch. Not weighed |
@@ -91,7 +92,7 @@ Bunnings, except the last three rows. The step-by-step build and the bolt rules 
 | up to 12 | Screw-in hooks under the hook board, each with an S-hook through a strip | | misc | | The meat hooks: 4 across, 3 deep |
 | 1 | Base board, about 600 × 450 mm | | misc | | Under the tub's bottom end |
 | 2 | Bent steel pins with orange grips, through the lid's and the tub's clip holes | | misc | | Hold the door |
-| | **Box and mechanical** | | | **$114.05** | |
+| | **Box and mechanical** | | | **$96.15** | plus the tub |
 
 **Miscellaneous: $25.00,** a lump sum for everything marked *misc*: the 10 A breaker, the meat hooks, the base board, the door pins and the small bits bought along the way.
 
@@ -123,6 +124,7 @@ The order list in [FINAL_BUILD.md](design/FINAL_BUILD.md) §6–7 was written be
 
 | Planned | Fitted on box 1 |
 |---|---|
+| All Set 100 L tub (750 × 520 × 380 mm) | Tactix 80 L heavy-duty box |
 | 4 × 1 Ω 50 W resistors on aluminium plates (36 W) | 2 × 30 W silicone pads (60 W): about +4 to +5 °C over the room instead of +1.9 °C |
 | A relay and a 70 °C thermal cut-off | Not fitted on box 1. A 40–45 °C cut-off is on box 2's list |
 | Mean Well 12 V 5 A brick, 2.5 mm socket, 5 A breaker | A 12 V 10 A supply on an XT30, and a 10 A breaker |

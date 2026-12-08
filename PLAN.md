@@ -30,6 +30,8 @@ Plus `PAUSED` (door open) and `FAULT` (something's wrong).
 >
 > The tub's numbers come from `python design/final_calcs.py` (FINAL_BUILD §4). They were worked out for a 36 W heater; the rechecks for the 60 W pads are in FINAL_BUILD's header note.
 
+> **As built (confirmed 2026-12-08):** box 1 is a **Tactix 80 L** heavy-duty storage box, not the All Set 100 L below. The heights and heat numbers in this section were worked out for the 100 L tub. The parts list is [BOM.md](BOM.md).
+
 **What it is:**
 - An **All Set 100 L heavy-duty storage tub** (Bunnings 0406871, 750 × 520 × 380 mm outside) **stood on its end**. About 690 mm high inside.
 - Its clip-on lid is the **front door**, held shut by **2 toggle latches**.

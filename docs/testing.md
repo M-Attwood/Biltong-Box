@@ -41,6 +41,6 @@ Start one from the Serial console, or with 5 quick button presses in READY. Each
 | Fan | rpm against duty; the tach noise fix | the stall test |
 | Heater | switching, the pull-down (unplugged = off), the fan-0 interlock | over-temperature trip, the door interlock in the tub |
 | Scale | raw readings, calibration with 1.4 kg, noise | the stuck-DOUT check with R9 fitted, the water-bottle batch |
-| Climate | the quick test | the tune and check tests, then the v1.1.0 fan controller in a real phase 1 |
+| Climate | the quick test; batch 1 (89 h, [findings](../test_logs/batch_0005_findings.md)); the box model checked against batch 1 | the tune and check tests; v1.2.0's 1 h full-heat check, then batch 2 |
 | Connectivity | Wi-Fi, `biltong.local`, the dashboard | phone alerts once the app is installed; the Under the hood page on the box |
 | Web UI | both pages against the mock: desktop, phone, dark mode, controls, range checks, reset | — |

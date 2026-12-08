@@ -10,7 +10,7 @@ The full detail is in [design/SCHEMATIC.md](../design/SCHEMATIC.md) (every part,
   <img src="images/box1/box1-inside.jpg" alt="The empty chamber after batch 1" width="32%">
 </p>
 
-- **Enclosure:** a 100 L storage tub stood on its end, with its lid as the door. A hook board for up to 12 strips hangs from the load cell, so only the meat and its hooks are weighed.
+- **Enclosure:** a Tactix 80 L heavy-duty storage box stood on its end, with its lid as the door. A hook board for up to 12 strips hangs from the load cell, so only the meat and its hooks are weighed.
 - **Airflow:** an 80 mm fan on top pulls the air out. Room air comes in through two screened intakes low in the side walls, beside the two heater pads.
 - **Electronics:** on a breadboard on top of the tub, with the status LEDs and the OLED along the front edge. A soldered board is a box 2 job.
 

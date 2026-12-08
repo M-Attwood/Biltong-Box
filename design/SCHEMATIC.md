@@ -11,14 +11,14 @@ The pin map is unchanged from [PLAN.md](../PLAN.md) §7 / `firmware/include/pins
 |---|---|---|
 | PS1 | SHNITPWR 12 V 10 A AC/DC adapter (RCM mark to be checked) | Amazon AU |
 | J1 | XT30 pair, 25 A. J1A female on the supply lead, J1B male on the box | Core CE09702 / CE09703 |
-| F1 | 10 A blade fuse in +12V, right after J1 | Jaycar |
+| F1 | 10 A push-button resettable breaker in +12V, right after J1 (first drawn as a blade fuse) | |
 | X1, X2 | WAGO 221-415 5-way lever connectors: +12V bus, GND bus | Core WG-221-415 |
 | U1 | FireBeetle 2 ESP32-E (DFR0654) | owned |
 | U2 | DFRobot DC-DC buck 7–24 V → 5 V 4 A (DFR0831) | Core |
 | U3 | HW-517 MOSFET module, 2 × AOD4184, low-side, 10 A / 30 V (CE09733) | Core |
 | U4 | Makerverse load-cell amplifier, HX710 (CE08248) | Core |
 | U5 | Adafruit SHT41 temp/RH, I²C 0x44 (ADA5776) | Core |
-| **U6** | **0.96" OLED SSD1306, I²C 0x3C (CE09437)** | Core |
+| **U6** | **0.91" OLED SSD1306, 128 × 32, I²C 0x3C**, mounted upright (the 0.96" CE09437 below was the first pick; same bus and address) | generic |
 | LC1 | 10 kg bar load cell (CE08686) | Core |
 | HTR1, HTR2 | Yieidui 12 V 30 W silicone pads, 4.8 Ω each, in parallel | Amazon AU |
 | M1 | **Foxconn PVA080G12Q** 80 × 80 × 25 mm brushless fan, 4-wire PWM, 12 V **0.65 A**, about 900–4,600 rpm, about 60 CFM (replaces the planned Arctic P8 PWM PST) | owned |
@@ -169,4 +169,4 @@ Link: [Blue OLED I2C Display (SSD1306 with pre-soldered headers), CE09437](https
 
 ## Safety status (as drawn)
 
-No relay and no thermal cut-off are fitted. Protection is F1 (short circuit), R7 (heater off through boot), and software (fan check, 35 °C ceiling, "heater stuck" alarm, high-heat time limits: above 80 % for 10 min and above 60 % for 30 min at most, watchdog). A stuck-on heater in an uninsulated wooden box tops out at about 39 °C on a hot day. **Fit a 45 °C NC cut-off (switching U3 Signal+ or a relay coil) before insulating the box.**
+No relay and no thermal cut-off are fitted. Protection is F1 (short circuit), R7 (heater off through boot), and software (fan check, 35 °C ceiling, "heater stuck" alarm, watchdog). The high-heat time limits listed here before were removed in v1.2.0: batch 1 showed they starved the heating. A stuck-on heater in an uninsulated wooden box tops out at about 39 °C on a hot day. **Fit a 45 °C NC cut-off (switching U3 Signal+ or a relay coil) before insulating the box.**
